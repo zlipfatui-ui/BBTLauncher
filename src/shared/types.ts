@@ -8,6 +8,81 @@ export function isProjectId(value: unknown): value is ProjectId {
   return typeof value === 'string' && PROJECT_ID_PATTERN.test(value);
 }
 
+/** Player-made instances; the underscore keeps them out of the dashboard id pattern above. */
+const INSTANCE_ID_PATTERN = /^i_[a-z0-9]{10}$/;
+
+export function isInstanceId(value: unknown): value is string {
+  return typeof value === 'string' && INSTANCE_ID_PATTERN.test(value);
+}
+
+/** A dashboard project or a player instance: anything that has a game folder. */
+export function isGameTargetId(value: unknown): value is string {
+  return isProjectId(value) || isInstanceId(value);
+}
+
+export type InstanceLoader = 'forge' | 'neoforge' | 'fabric';
+
+export interface InstanceMinecraft {
+  version: string;
+  loader: InstanceLoader;
+  loaderVersion: string;
+}
+
+export interface InstanceSummary {
+  id: string;
+  name: string;
+  minecraft: InstanceMinecraft;
+  createdAt: string;
+  /** Set when the player kept a closed dashboard project. */
+  origin?: { projectId: string; title: string; artwork?: LauncherProject['artwork'] };
+}
+
+/** A dashboard project the owner closed or removed that the player still has on disk. */
+export interface ClosedProjectSummary {
+  projectId: string;
+  title: string;
+  minecraft: InstanceMinecraft;
+  artwork?: LauncherProject['artwork'];
+}
+
+export interface InstanceListResult {
+  instances: InstanceSummary[];
+  closed: ClosedProjectSummary[];
+}
+
+export interface CreateInstanceInput {
+  name: string;
+  loader: InstanceLoader;
+  minecraftVersion: string;
+  loaderVersion: string;
+}
+
+export interface LoaderVersionList {
+  /** Newest first. */
+  minecraft: string[];
+  loaderVersions: Record<string, { versions: string[]; recommended?: string }>;
+}
+
+export interface ModrinthHit {
+  projectId: string;
+  title: string;
+  author: string;
+  description: string;
+  iconUrl?: string;
+  downloads: number;
+  installed: boolean;
+}
+
+export interface ModrinthSearchResult {
+  hits: ModrinthHit[];
+  total: number;
+}
+
+export interface ModrinthInstallResult {
+  /** File names written, the clicked project first. */
+  installed: string[];
+}
+
 export type ProjectVisibility = 'public' | 'locked';
 
 export type ProjectContentKind = 'mods' | 'resourcepacks' | 'shaderpacks';

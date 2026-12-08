@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { LauncherManifest, LauncherSettings } from '../../shared/types';
-import { runProjectLaunch } from './project-launch';
+import { runInstanceLaunch, runProjectLaunch } from './project-launch';
 
 const manifest = {
   schemaVersion: 1,
@@ -85,5 +85,40 @@ describe('project launch orchestration', () => {
       launch: async () => { work.push('launch'); return {}; }
     })).rejects.toMatchObject({ code: 'PROJECT_LOCKED' });
     expect(work).toEqual([]);
+  });
+});
+
+describe('instance launch orchestration', () => {
+  const session = {
+    profile: { id: '898da750881840f09da4ea6822260b30', name: 'Zlevyn', avatarInitial: 'Z', provider: 'microsoft' as const },
+    accessToken: 'minecraft-token'
+  };
+
+  it('launches an instance without sync or availability checks', async () => {
+    const launchInstance = vi.fn(async () => ({ pid: 7 }));
+    const progress = vi.fn();
+    const result = await runInstanceLaunch({
+      rootDir: 'C:/launcher',
+      instanceId: 'i_k3v9q2m7xa',
+      settings,
+      ensureSession: async () => session as never,
+      launchInstance,
+      onProgress: progress
+    });
+    expect(result).toEqual({ pid: 7 });
+    expect(launchInstance).toHaveBeenCalledWith(expect.objectContaining({
+      rootDir: 'C:/launcher',
+      instanceId: 'i_k3v9q2m7xa',
+      profile: session.profile,
+      minecraftAccessToken: 'minecraft-token'
+    }));
+    expect(progress).toHaveBeenCalledWith(expect.objectContaining({ phase: 'AUTHENTICATING' }));
+  });
+
+  it('refuses an id that is not an instance', async () => {
+    const launchInstance = vi.fn();
+    await expect(runInstanceLaunch({ rootDir: 'C:/launcher', instanceId: 'sainam', settings, ensureSession: async () => session as never, launchInstance }))
+      .rejects.toThrow();
+    expect(launchInstance).not.toHaveBeenCalled();
   });
 });

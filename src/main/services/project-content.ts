@@ -9,7 +9,8 @@ import type {
   ProjectContentListResult,
   ProjectContentRejection
 } from '../../shared/types.js';
-import { isProjectId } from '../../shared/types.js';
+import { isGameTargetId, isInstanceId } from '../../shared/types.js';
+import { gameFolderFor } from './instances.js';
 import { readManagedProjectIndex } from './managed-project-index.js';
 import { assertInsideDirectory, normalizeProjectFilePath } from './path-safety.js';
 
@@ -52,7 +53,7 @@ interface ValidatedContentPath {
 const disabledSuffix = '.disabled';
 
 function assertSupportedProject(projectId: string): void {
-  if (!isProjectId(projectId)) {
+  if (!isGameTargetId(projectId)) {
     throw new Error(`Project content is not supported for: ${projectId}`);
   }
 }
@@ -63,7 +64,7 @@ function assertSupportedKind(kind: ProjectContentKind): void {
 
 function projectDirectory(rootDir: string, projectId: string): string {
   assertSupportedProject(projectId);
-  return assertInsideDirectory(rootDir, join(rootDir, 'projects', projectId));
+  return gameFolderFor(rootDir, projectId);
 }
 
 function contentDirectory(rootDir: string, projectId: string, kind: ProjectContentKind): string {
@@ -93,6 +94,8 @@ async function classifyManagedPaths(
   projectId: string,
   manifest?: LauncherManifest | null
 ): Promise<ManagedClassification> {
+  // Instances belong to the player: nothing in them is managed by the dashboard.
+  if (isInstanceId(projectId)) return { paths: new Set(), available: true };
   const paths = new Set<string>();
   const indexExists = existsSync(managedIndexFile(rootDir, projectId));
   let indexAvailable = false;

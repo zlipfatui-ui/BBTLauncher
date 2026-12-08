@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { ensureManagedJava } from './managed-java';
+import { ensureManagedJava, javaMajorForMinecraft, managedJavaPath } from './managed-java';
 
 describe('managed Microsoft OpenJDK 17', () => {
   it('reuses an existing verified Java 17 runtime', async () => {
@@ -86,5 +86,51 @@ describe('managed Microsoft OpenJDK 17', () => {
     ).rejects.toThrow(/checksum/i);
 
     expect(extractArchive).not.toHaveBeenCalled();
+  });
+});
+
+describe('Java per Minecraft version', () => {
+  it('maps Mojang java majors to the Java the launcher installs', () => {
+    expect(javaMajorForMinecraft(16)).toBe(17);
+    expect(javaMajorForMinecraft(17)).toBe(17);
+    expect(javaMajorForMinecraft(21)).toBe(21);
+    expect(javaMajorForMinecraft(25)).toBe(25);
+    for (const bad of [8, 26, undefined, '21']) expect(() => javaMajorForMinecraft(bad)).toThrow();
+  });
+
+  it('downloads and installs Java 21 into its own runtime folder', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'bbt-java-21-'));
+    const archive = Buffer.from('fake-openjdk-21');
+    const checksum = createHash('sha256').update(archive).digest('hex');
+    const urls: string[] = [];
+    const fetchImpl = vi.fn(async (url: string | URL | Request) => {
+      urls.push(String(url));
+      if (String(url).endsWith('.sha256sum.txt')) return new Response(`${checksum}  microsoft-jdk-21-windows-x64.zip`, { status: 200 });
+      return new Response(archive, { status: 200 });
+    }) as unknown as typeof fetch;
+    const verifyJava = vi.fn(async () => true);
+    const javaPath = await ensureManagedJava({
+      rootDir,
+      major: 21,
+      fetchImpl,
+      extractArchive: async (_archivePath, destination) => {
+        await mkdir(join(destination, 'jdk-21.0.test', 'bin'), { recursive: true });
+        await writeFile(join(destination, 'jdk-21.0.test', 'bin', 'java.exe'), 'java');
+      },
+      verifyJava,
+      platform: 'win32',
+      arch: 'x64'
+    });
+    expect(javaPath).toBe(join(rootDir, 'runtimes', 'microsoft-jdk-21-x64', 'bin', 'java.exe'));
+    expect(javaPath).toBe(managedJavaPath(rootDir, 21));
+    expect(urls).toEqual([
+      'https://aka.ms/download-jdk/microsoft-jdk-21-windows-x64.zip.sha256sum.txt',
+      'https://aka.ms/download-jdk/microsoft-jdk-21-windows-x64.zip'
+    ]);
+    expect(verifyJava).toHaveBeenCalledWith(expect.any(String), 21);
+  });
+
+  it('keeps Java 17 as the default', () => {
+    expect(managedJavaPath('C:/games')).toBe(join('C:/games', 'runtimes', 'microsoft-jdk-17-x64', 'bin', 'java.exe'));
   });
 });

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { LauncherManifest } from '../../shared/types';
-import { ensureProjectContentDirectory, listProjectContent } from './project-content';
+import { ensureProjectContentDirectory, importProjectContent, listProjectContent, trashProjectContent } from './project-content';
 
 function sainamManifest(): LauncherManifest {
   return {
@@ -97,6 +97,33 @@ describe('project content roots', () => {
         entries: [],
         classificationAvailable: true
       });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('instance content', () => {
+  it('lists, imports and trashes content in an instance folder', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'bbt-instance-content-'));
+    try {
+      const instanceId = 'i_abcdefghij';
+      const mods = join(root, 'instances', instanceId, 'mods');
+      await mkdir(mods, { recursive: true });
+      await writeFile(join(mods, 'sodium.jar'), 'mod');
+      const outside = join(root, 'download.jar');
+      await writeFile(outside, 'new mod');
+
+      await expect(ensureProjectContentDirectory(root, instanceId, 'mods')).resolves.toBe(resolve(mods));
+      const imported = await importProjectContent({ rootDir: root, projectId: instanceId, kind: 'mods', sourcePaths: [outside] });
+      expect(imported.imported.map((entry) => entry.name)).toEqual(['download.jar']);
+      const listed = await listProjectContent({ rootDir: root, projectId: instanceId, kind: 'mods', manifest: null });
+      expect(listed.classificationAvailable).toBe(true);
+      expect(listed.entries.map((entry) => [entry.name, entry.source])).toEqual([['download.jar', 'user'], ['sodium.jar', 'user']]);
+
+      const trashed: string[] = [];
+      await trashProjectContent({ rootDir: root, projectId: instanceId, kind: 'mods', relativePath: 'mods/sodium.jar', trashItem: async (path) => { trashed.push(path); } });
+      expect(trashed).toEqual([resolve(mods, 'sodium.jar')]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

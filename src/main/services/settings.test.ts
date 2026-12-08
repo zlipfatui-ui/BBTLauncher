@@ -11,6 +11,16 @@ vi.mock('./system-memory.js', () => ({
 afterEach(() => vi.mocked(readSystemMemoryInfo).mockReset().mockReturnValue({ totalMb: 32768, maxMb: 32768 }));
 
 describe('launcher settings', () => {
+  it('keeps an instance id as the selected project', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'bbt-settings-'));
+    try {
+      await saveSettings(root, { selectedProject: 'i_k3v9q2m7xa' });
+      expect((await loadSettings(root)).selectedProject).toBe('i_k3v9q2m7xa');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('preserves the custom game directory and display settings when switching projects', async () => {
     const root = await mkdtemp(join(tmpdir(), 'bbt-settings-'));
     try {

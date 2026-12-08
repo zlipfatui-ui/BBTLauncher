@@ -11,6 +11,8 @@ export interface PresenceProjectInfo {
   title: string;
   minecraftVersion: string;
   loaderVersion: string;
+  /** Defaults to Forge, the loader of every dashboard project. */
+  loaderName?: string;
 }
 
 interface DiscordPresenceOptions {
@@ -32,7 +34,7 @@ function launcherActivity(start: number): DiscordActivity {
 }
 
 function projectActivity(start: number, projectId?: string, info?: PresenceProjectInfo): DiscordActivity {
-  const runtime = info ? `Minecraft ${info.minecraftVersion} • Forge ${info.loaderVersion}` : 'Minecraft 1.20.1 • Forge 47.4.20';
+  const runtime = info ? `Minecraft ${info.minecraftVersion} • ${info.loaderName ?? 'Forge'} ${info.loaderVersion}` : 'Minecraft 1.20.1 • Forge 47.4.20';
   if (projectId === SAINAM_PROJECT_ID) {
     return {
       type: 0,

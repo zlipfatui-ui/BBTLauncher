@@ -123,7 +123,6 @@ export function validateLauncherManifest(value: unknown): LauncherManifest {
   const projects = Array.isArray(value.projects)
     ? value.projects.filter((project) => !isRecord(project) || project.visibility !== 'hidden').map(validateProject)
     : [];
-  if (projects.length === 0) throw new Error('Invalid launcher manifest: at least one project is required.');
   const projectIds = projects.map((project) => project.id);
   if (new Set(projectIds).size !== projectIds.length) {
     throw new Error('Invalid launcher manifest: duplicate project ids are not allowed.');

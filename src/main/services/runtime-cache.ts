@@ -7,6 +7,8 @@ export interface RuntimeCacheOptions {
   minecraftVersion: string;
   loaderVersion: string;
   javaPath: string;
+  /** Instances name the loader's version json; Featured Forge projects leave it out. */
+  versionId?: string;
 }
 
 export interface RuntimeMarker {
@@ -37,12 +39,7 @@ function forgeVersionId(options: Pick<RuntimeCacheOptions, 'minecraftVersion' | 
 }
 
 function markerPath(options: RuntimeCacheOptions): string {
-  return join(
-    options.rootDir,
-    'minecraft',
-    '.bbt-runtime',
-    `${options.projectId}-${options.minecraftVersion}-forge-${options.loaderVersion}.json`
-  );
+  return join(options.rootDir, 'minecraft', '.bbt-runtime', `${options.projectId}-${options.versionId ?? forgeVersionId(options)}.json`);
 }
 
 async function readMarker(options: RuntimeCacheOptions): Promise<RuntimeMarker | undefined> {
@@ -115,6 +112,25 @@ export async function inspectMinecraftRuntime(options: RuntimeCacheOptions): Pro
     missing,
     marker: await readMarker(options)
   };
+}
+
+/** NeoForge and Fabric: complete once the loader's json, its libraries and the marker from a finished install exist. */
+export async function inspectLoaderRuntime(options: RuntimeCacheOptions & { versionId: string }): Promise<RuntimeInspection> {
+  const minecraftLocation = join(options.rootDir, 'minecraft');
+  const vanillaDir = join(minecraftLocation, 'versions', options.minecraftVersion);
+  const loaderJsonPath = join(minecraftLocation, 'versions', options.versionId, `${options.versionId}.json`);
+  const missing: string[] = [];
+  for (const [label, path] of [
+    ['vanilla-json', join(vanillaDir, `${options.minecraftVersion}.json`)],
+    ['vanilla-jar', join(vanillaDir, `${options.minecraftVersion}.jar`)],
+    ['loader-json', loaderJsonPath]
+  ] as const) {
+    if (!(await exists(path))) missing.push(label);
+  }
+  if (!missing.includes('loader-json')) missing.push(...await missingLibraryPaths(minecraftLocation, loaderJsonPath));
+  const marker = await readMarker(options);
+  if (!marker) missing.push('marker');
+  return { complete: missing.length === 0, missing, marker };
 }
 
 export async function writeRuntimeMarker(options: RuntimeCacheOptions): Promise<RuntimeMarker> {

@@ -13,8 +13,20 @@ import { toIpcResult } from './services/ipc-result.js';
 import { getRuntimeRoot, loadSettings, resolveLauncherRoot, saveSettings } from './services/settings.js';
 import { syncProject } from './services/sync.js';
 import { inspectProjectState } from './services/project-state.js';
-import { runProjectLaunch } from './services/project-launch.js';
-import type { AuthState, LauncherManifest, LogReportResult, LauncherSettings, SafeMinecraftProfile } from '../shared/types.js';
+import { runInstanceLaunch, runProjectLaunch } from './services/project-launch.js';
+import {
+  isInstanceId,
+  type AuthState,
+  type InstanceSummary,
+  type LauncherManifest,
+  type LogReportResult,
+  type LauncherSettings,
+  type SafeMinecraftProfile
+} from '../shared/types.js';
+import { createInstance, keepClosedProject, listInstances, readInstance, removeGameTarget, writeProjectSnapshots } from './services/instances.js';
+import { createLoaderVersionService } from './services/loader-versions.js';
+import { installFromModrinth, searchModrinth } from './services/modrinth.js';
+import { loaderNames } from './services/launcher.js';
 import { LegacyLiveAuthService, extractLegacyLiveCode } from './services/legacy-live-auth.js';
 import { selectAppDirectory } from './services/directory-dialog.js';
 import { applyDisplaySettingsToWindow, createBrowserWindowOptions } from './services/window-settings.js';
@@ -52,6 +64,10 @@ const manifestBaseUrl =
   process.env.BBT_MANIFEST_BASE_URL || 'https://webbbt.zlipfatui.workers.dev';
 const manifestClient = createManifestClient({ baseUrl: manifestBaseUrl, launcherVersion: app.getVersion() });
 let cachedManifest: LauncherManifest | null = null;
+const userAgent = `BeforeBedtime-Launcher/${app.getVersion()}`;
+const loaderVersionService = createLoaderVersionService();
+/** For Discord: refreshed whenever the renderer lists, creates or keeps an instance, and on every instance launch. */
+const instanceSummaries = new Map<string, InstanceSummary>();
 const msalCachePath = join(launcherRoot, 'auth', 'msal-cache.bin');
 const legacyRefreshTokenPath = join(launcherRoot, 'auth', 'legacy-live-refresh-token.bin');
 
@@ -168,6 +184,16 @@ const discordRpc = createDiscordRpcClient({ applicationId: PRODUCT_DISCORD_APPLI
 const discordPresence = createDiscordPresenceService({
   rpc: discordRpc,
   describeProject: (projectId) => {
+    const instance = instanceSummaries.get(projectId);
+    // The name a player gives an instance stays private; Discord only shows that it is one.
+    if (instance) {
+      return {
+        title: 'Instance ส่วนตัว',
+        minecraftVersion: instance.minecraft.version,
+        loaderVersion: instance.minecraft.loaderVersion,
+        loaderName: loaderNames[instance.minecraft.loader]
+      };
+    }
     const project = cachedManifest?.projects.find((entry) => entry.id === projectId);
     return project
       ? { title: project.title, minecraftVersion: project.minecraft.version, loaderVersion: project.minecraft.loaderVersion }
@@ -189,7 +215,7 @@ const projectLaunchManager = createProjectLaunchManager({
     safelyUpdateDiscordPresence(() => discordPresence.updateLaunchState(state));
   },
   collectDiagnostics: async (state) => {
-    if (!state.projectId) return;
+    if (!state.projectId || isInstanceId(state.projectId)) return;
     const settings = await loadSettings(launcherRoot);
     const runtimeRoot = getRuntimeRoot(settings);
     const manifest = cachedManifest || await manifestClient.refresh();
@@ -269,6 +295,11 @@ function createWindow(settings: LauncherSettings): BrowserWindow {
   return win;
 }
 
+/** Snapshots only help a player keep a project after it closes, so they never fail the caller. */
+async function snapshotProjects(rootDir: string, manifest: LauncherManifest) {
+  await writeProjectSnapshots(rootDir, manifest).catch(() => undefined);
+}
+
 /** Windows locks jars the game has open, so file changes wait until that project's game has exited. */
 function assertProjectGameStopped(projectId: string) {
   const launch = projectLaunchManager.getState(projectId);
@@ -315,11 +346,15 @@ function registerIpc() {
   ipcMain.handle('settings:selectAppDirectory', (_event, defaultPath?: string) => selectAppDirectory(dialog, defaultPath));
 
   ipcMain.handle('manifest:refresh', async () => {
-    cachedManifest = await manifestClient.refresh();
-    return cachedManifest;
+    const manifest = await manifestClient.refresh();
+    cachedManifest = manifest;
+    await snapshotProjects(getRuntimeRoot(await loadSettings(launcherRoot)), manifest);
+    return manifest;
   });
 
   ipcMain.handle('project:getState', async (_event, projectId: string) => {
+    // An instance installs its loader on launch, so it is always ready to play.
+    if (isInstanceId(projectId)) return { state: 'ready', missing: 0, changed: 0, stale: 0 };
     const settings = await loadSettings(launcherRoot);
     const runtimeRoot = getRuntimeRoot(settings);
     const manifest = await manifestClient.refresh();
@@ -330,23 +365,42 @@ function registerIpc() {
   ipcMain.handle('project:getLaunchState', (_event, projectId: string) => projectLaunchManager.getState(projectId));
 
   runtimeHandle('project:sync', async (event, projectId: string) => {
+    if (isInstanceId(projectId)) throw new Error('Instance ไม่ต้องอัปเดตจาก Dashboard');
     assertProjectAvailable(projectId);
     assertProjectGameStopped(projectId);
     const settings = await loadSettings(launcherRoot);
     const runtimeRoot = getRuntimeRoot(settings);
     const manifest = await manifestClient.refresh();
     cachedManifest = manifest;
-    return syncProject({
+    const result = await syncProject({
       rootDir: runtimeRoot,
       projectId,
       manifest,
       baseUrl: manifestBaseUrl,
       onProgress: syncProgressReporter(event.sender, projectId)
     });
+    await snapshotProjects(runtimeRoot, manifest);
+    return result;
   });
 
   runtimeHandle('project:launch', (event, projectId: string) =>
     toIpcResult(async () => {
+      if (isInstanceId(projectId)) {
+        // Instances are the player's own: no dashboard lock and no manifest needed.
+        const settings = await loadSettings(launcherRoot);
+        const runtimeRoot = getRuntimeRoot(settings);
+        instanceSummaries.set(projectId, await readInstance(runtimeRoot, projectId));
+        return projectLaunchManager.launch(projectId, () =>
+          runInstanceLaunch({
+            rootDir: runtimeRoot,
+            instanceId: projectId,
+            settings,
+            ensureSession: () => authService.ensureSession(),
+            onProgress: (progress) =>
+              sendProgress(event.sender, createProjectProgressEvent(projectId, progress))
+          })
+        );
+      }
       assertProjectAvailable(projectId);
       const settings = await loadSettings(launcherRoot);
       const runtimeRoot = getRuntimeRoot(settings);
@@ -386,6 +440,8 @@ function registerIpc() {
   async function getProjectContentContext(projectId: string) {
     const settings = await loadSettings(launcherRoot);
     const runtimeRoot = getRuntimeRoot(settings);
+    // Nothing in an instance is dashboard-managed, so it never waits on the network.
+    if (isInstanceId(projectId)) return { runtimeRoot, projectId, manifest: null };
     let manifest = cachedManifest;
     if (!manifest) {
       try {
@@ -452,6 +508,59 @@ function registerIpc() {
     const directory = await ensureProjectContentDirectory(context.runtimeRoot, context.projectId, kind);
     const error = await shell.openPath(directory);
     if (error) throw new Error(error);
+  });
+
+  // Instances and Modrinth: each service checks its own arguments (ids, loader, kind, versions, offset).
+  async function currentRuntimeRoot() {
+    return getRuntimeRoot(await loadSettings(launcherRoot));
+  }
+
+  function rememberInstances(instances: InstanceSummary[]) {
+    for (const instance of instances) instanceSummaries.set(instance.id, instance);
+  }
+
+  ipcMain.handle('instances:list', async () => {
+    const result = await listInstances(await currentRuntimeRoot(), cachedManifest);
+    instanceSummaries.clear();
+    rememberInstances(result.instances);
+    return result;
+  });
+
+  ipcMain.handle('instances:versions', (_event, loader) => loaderVersionService.get(loader));
+
+  runtimeHandle('instances:create', async (_event, input: unknown) => {
+    const valid = await loaderVersionService.validate(input);
+    const instance = await createInstance(await currentRuntimeRoot(), valid);
+    rememberInstances([instance]);
+    return instance;
+  });
+
+  runtimeHandle('instances:remove', async (_event, id: string) => {
+    assertProjectGameStopped(id);
+    await removeGameTarget(await currentRuntimeRoot(), id, cachedManifest, (path) => shell.trashItem(path));
+    instanceSummaries.delete(id);
+  });
+
+  runtimeHandle('instances:keep', async (_event, projectId: string) => {
+    assertProjectGameStopped(projectId);
+    const instance = await keepClosedProject(await currentRuntimeRoot(), projectId, cachedManifest);
+    rememberInstances([instance]);
+    return instance;
+  });
+
+  ipcMain.handle('modrinth:search', async (_event, instanceId: string, kind, query: unknown, offset: unknown) =>
+    searchModrinth({
+      rootDir: await currentRuntimeRoot(),
+      instanceId,
+      kind,
+      query: typeof query === 'string' ? query : '',
+      offset: Number(offset),
+      userAgent
+    }));
+
+  runtimeHandle('modrinth:install', async (_event, instanceId: string, kind, projectId: string) => {
+    assertProjectGameStopped(instanceId);
+    return installFromModrinth({ rootDir: await currentRuntimeRoot(), instanceId, kind, projectId, userAgent });
   });
 
   // "ส่ง Logs ให้ Admin": the Minecraft token proves the player's UUID to the server and is redacted from the logs.

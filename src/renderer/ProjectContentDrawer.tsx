@@ -8,12 +8,14 @@ import {
 } from "react";
 import type {
   ContentDrawerLayout,
+  InstanceMinecraft,
   ProjectContentEntry,
   ProjectContentImportResult,
   ProjectContentKind,
 } from "../shared/types";
 import type { LauncherApi } from "./launcherApi";
 import { Icon, PageHead } from "./Visuals";
+import { ContentModeToggle, ModrinthBrowse } from "./Instances";
 
 const contentKinds: Array<{
   kind: ProjectContentKind;
@@ -41,6 +43,8 @@ interface ProjectContentDrawerProps {
   open: boolean;
   layout: ContentDrawerLayout;
   refreshKey: number;
+  /** Set for a player's instance, so the page can search Modrinth for it. */
+  browse?: InstanceMinecraft;
   onOpenChange(open: boolean): void;
   onLayoutChange(layout: ContentDrawerLayout): void;
 }
@@ -103,9 +107,11 @@ export function ProjectContentDrawer({
   open,
   layout,
   refreshKey,
+  browse,
   onOpenChange,
   onLayoutChange,
 }: ProjectContentDrawerProps) {
+  const [browsing, setBrowsing] = useState(false);
   const [query, setQuery] = useState("");
   const [activeKind, setActiveKind] = useState<ProjectContentKind>("mods");
   const [entries, setEntries] = useState(emptyEntries);
@@ -328,7 +334,20 @@ export function ProjectContentDrawer({
           style={{ "--i": 3 } as CSSProperties}
           aria-label={`${activeConfig.label} ที่ติดตั้ง`}
         >
+          {browse && browsing ? (
+            <ModrinthBrowse
+              api={api}
+              instanceId={projectId}
+              kind={activeKind}
+              minecraft={browse}
+              toggle={<ContentModeToggle browsing onChange={setBrowsing} />}
+              onInstalled={() => void loadKind(activeKind)}
+              onError={(error) => setNotice(readableError(error))}
+            />
+          ) : (
+          <>
           <div className="a-list-head">
+            {browse ? <ContentModeToggle browsing={false} onChange={setBrowsing} /> : null}
             <label className="a-field a-search">
               <Icon name="search" />
               <input
@@ -406,6 +425,8 @@ export function ProjectContentDrawer({
                 ))
               : null}
           </div>
+          </>
+          )}
           {notice ? (
             <div className="a-content-notice" role="status">
               {notice}

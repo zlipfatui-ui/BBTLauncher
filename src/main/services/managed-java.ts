@@ -16,14 +16,25 @@ import { promisify } from 'node:util';
 import type { LaunchProgress } from '../../shared/types.js';
 
 const execFileAsync = promisify(execFile);
-const JAVA_URL = 'https://aka.ms/download-jdk/microsoft-jdk-17-windows-x64.zip';
-const CHECKSUM_URL = `${JAVA_URL}.sha256sum.txt`;
+
+/** Featured projects use 17; instances follow their Minecraft version. */
+export type ManagedJavaMajor = 17 | 21 | 25;
+
+const javaUrl = (major: ManagedJavaMajor) => `https://aka.ms/download-jdk/microsoft-jdk-${major}-windows-x64.zip`;
+
+/** Mojang's version json says which Java a Minecraft version needs (`javaVersion.majorVersion`). */
+export function javaMajorForMinecraft(majorVersion: unknown): ManagedJavaMajor {
+  if (majorVersion === 16 || majorVersion === 17) return 17;
+  if (majorVersion === 21 || majorVersion === 25) return majorVersion;
+  throw new Error(`Minecraft นี้ต้องใช้ Java ${String(majorVersion)} ซึ่งยังไม่รองรับ`);
+}
 
 export interface ManagedJavaOptions {
   rootDir: string;
+  major?: ManagedJavaMajor;
   fetchImpl?: typeof fetch;
   extractArchive?: (archivePath: string, destination: string) => Promise<void>;
-  verifyJava?: (javaPath: string) => Promise<boolean>;
+  verifyJava?: (javaPath: string, major: ManagedJavaMajor) => Promise<boolean>;
   onProgress?: (progress: LaunchProgress) => void;
   platform?: NodeJS.Platform;
   arch?: string;
@@ -54,13 +65,13 @@ async function defaultExtractArchive(archivePath: string, destination: string): 
   await extract(archivePath, { dir: destination });
 }
 
-async function defaultVerifyJava(javaPath: string): Promise<boolean> {
+async function defaultVerifyJava(javaPath: string, expectedMajor: ManagedJavaMajor): Promise<boolean> {
   try {
     const { stderr, stdout } = await execFileAsync(javaPath, ['-version']);
     const match = `${stderr}\n${stdout}`.match(/version "(?:(\d+)\.)?(\d+)/);
     if (!match) return false;
     const major = match[1] === '1' ? Number(match[2]) : Number(match[1] || match[2]);
-    return major === 17;
+    return major === expectedMajor;
   } catch {
     return false;
   }
@@ -83,10 +94,11 @@ async function findJavaExecutable(root: string): Promise<string | null> {
 
 async function downloadArchive(
   fetchImpl: typeof fetch,
+  major: ManagedJavaMajor,
   destination: string,
   onProgress?: (progress: LaunchProgress) => void
 ): Promise<void> {
-  const response = await fetchImpl(JAVA_URL);
+  const response = await fetchImpl(javaUrl(major));
   if (!response.ok || !response.body) {
     throw new Error(`Java download failed with HTTP ${response.status}.`);
   }
@@ -99,19 +111,20 @@ async function downloadArchive(
     onProgress?.({
       phase: 'DOWNLOADING_JAVA',
       percent: totalBytes ? Math.min(100, Math.round((downloadedBytes / totalBytes) * 100)) : undefined,
-      message: 'Downloading Java 17'
+      message: `Downloading Java ${major}`
     });
   });
   await pipeline(input, createWriteStream(destination));
 }
 
-export function managedJavaPath(rootDir: string): string {
-  return join(rootDir, 'runtimes', 'microsoft-jdk-17-x64', 'bin', 'java.exe');
+export function managedJavaPath(rootDir: string, major: ManagedJavaMajor = 17): string {
+  return join(rootDir, 'runtimes', `microsoft-jdk-${major}-x64`, 'bin', 'java.exe');
 }
 
 export async function ensureManagedJava(options: ManagedJavaOptions): Promise<string> {
   const {
     rootDir,
+    major = 17,
     fetchImpl = fetch,
     extractArchive = defaultExtractArchive,
     verifyJava = defaultVerifyJava,
@@ -124,14 +137,14 @@ export async function ensureManagedJava(options: ManagedJavaOptions): Promise<st
     throw new Error('This launcher build supports managed Java only on Windows x64.');
   }
 
-  const runtimeDir = join(rootDir, 'runtimes', 'microsoft-jdk-17-x64');
-  const installedJava = managedJavaPath(rootDir);
+  const runtimeDir = join(rootDir, 'runtimes', `microsoft-jdk-${major}-x64`);
+  const installedJava = managedJavaPath(rootDir, major);
   if (await exists(installedJava)) {
-    if (await verifyJava(installedJava)) return installedJava;
+    if (await verifyJava(installedJava, major)) return installedJava;
     await rm(runtimeDir, { recursive: true, force: true });
   }
 
-  const checksumResponse = await fetchImpl(CHECKSUM_URL);
+  const checksumResponse = await fetchImpl(`${javaUrl(major)}.sha256sum.txt`);
   if (!checksumResponse.ok) {
     throw new Error(`Java checksum download failed with HTTP ${checksumResponse.status}.`);
   }
@@ -142,11 +155,11 @@ export async function ensureManagedJava(options: ManagedJavaOptions): Promise<st
   const tempParent = join(rootDir, 'tmp');
   await mkdir(tempParent, { recursive: true });
   const workDir = await mkdtemp(join(tempParent, 'java-'));
-  const archivePath = join(workDir, 'microsoft-jdk-17.zip');
+  const archivePath = join(workDir, `microsoft-jdk-${major}.zip`);
   const extractDir = join(workDir, 'extract');
 
   try {
-    await downloadArchive(fetchImpl, archivePath, onProgress);
+    await downloadArchive(fetchImpl, major, archivePath, onProgress);
     const actualChecksum = await sha256FileStreaming(archivePath);
     if (actualChecksum !== expectedChecksum) {
       throw new Error('Java archive checksum verification failed.');
@@ -156,15 +169,15 @@ export async function ensureManagedJava(options: ManagedJavaOptions): Promise<st
     await extractArchive(archivePath, extractDir);
     const extractedJava = await findJavaExecutable(extractDir);
     if (!extractedJava) throw new Error('Java archive did not contain bin/java.exe.');
-    if (!(await verifyJava(extractedJava))) {
-      throw new Error('Downloaded runtime is not Microsoft OpenJDK 17.');
+    if (!(await verifyJava(extractedJava, major))) {
+      throw new Error(`Downloaded runtime is not Microsoft OpenJDK ${major}.`);
     }
 
     const extractedRoot = dirname(dirname(extractedJava));
     await mkdir(dirname(runtimeDir), { recursive: true });
     await rm(runtimeDir, { recursive: true, force: true });
     await rename(extractedRoot, runtimeDir);
-    if (!(await verifyJava(installedJava))) {
+    if (!(await verifyJava(installedJava, major))) {
       throw new Error('Installed Java runtime failed verification.');
     }
     return installedJava;

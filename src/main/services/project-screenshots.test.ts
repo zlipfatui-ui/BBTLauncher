@@ -102,3 +102,15 @@ describe('project screenshots', () => {
     await expect(brokenShell.openFolder(rootDir, 'sainam')).rejects.toMatchObject({ code: 'SCREENSHOT_UNAVAILABLE' });
   });
 });
+
+describe('instance screenshots', () => {
+  it('lists screenshots from an instance folder', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'bbt-screenshots-'));
+    roots.push(rootDir);
+    const directory = join(rootDir, 'instances', 'i_abcdefghij', 'screenshots');
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, 'shot.png'), 'png');
+    const result = await service.list(rootDir, 'i_abcdefghij');
+    expect(result.entries.map((entry) => entry.relativePath)).toEqual(['shot.png']);
+  });
+});

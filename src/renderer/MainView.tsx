@@ -7,6 +7,8 @@ import {
   type SetStateAction,
 } from "react";
 import type {
+  ClosedProjectSummary,
+  InstanceListResult,
   LauncherManifest,
   LauncherProject,
   LauncherSettings,
@@ -23,6 +25,15 @@ import { ProjectContentDrawer } from "./ProjectContentDrawer";
 import { ScreenshotGallery, useScreenshots } from "./ScreenshotGallery";
 import { useProject } from "./useProject";
 import { operationError } from "./operation-error";
+import {
+  ConfirmDialog,
+  CreateInstanceDialog,
+  InstanceCard,
+  PlusIcon,
+  SkyArt,
+  instanceProject,
+  loaderLabel,
+} from "./Instances";
 
 type Page =
   | "home"
@@ -101,14 +112,26 @@ export function MainView({
   onLogout(): Promise<void>;
   onSwitchAccount(): void;
 }) {
+  // The player's own instances, plus Featured projects the dashboard closed that are still on disk.
+  const [instanceList, setInstanceList] = useState<InstanceListResult>({ instances: [], closed: [] }),
+    [instancesRevision, setInstancesRevision] = useState(0),
+    [creating, setCreating] = useState(false),
+    [removing, setRemoving] = useState<{ id: string; name: string; closed: boolean } | null>(null);
+  const { instances, closed } = instanceList;
   // Projects come from the manifest (dashboard-managed); SaiNam keeps its bespoke artwork.
   const playable = manifest.projects.filter((item) => item.visibility !== "locked");
-  const selectedId = playable.some((item) => item.id === settings.selectedProject)
-    ? settings.selectedProject
-    : (playable[0]?.id ?? "sainam");
-  const project =
-    manifest.projects.find((item) => item.id === selectedId) ??
-    fallbackManifest.projects.find((item) => item.id === "sainam")!;
+  const savedProject = playable.find((item) => item.id === settings.selectedProject);
+  // Without a playable saved choice: the first playable project, else the first instance.
+  const selectedInstance =
+    instances.find((item) => item.id === settings.selectedProject) ??
+    (savedProject || playable.length > 0 ? undefined : instances[0]);
+  const project = selectedInstance
+    ? instanceProject(selectedInstance)
+    : (savedProject ?? playable[0] ?? fallbackManifest.projects.find((item) => item.id === "sainam")!);
+  // Nothing open on the dashboard and no instance yet: home points to the worlds page instead of a closed project.
+  const nothingToPlay = !selectedInstance && playable.length === 0;
+  const selectedId = project.id;
+  const loaderName = selectedInstance ? loaderLabel[selectedInstance.minecraft.loader] : "Forge";
   const isSainam = project.id === "sainam";
   const seasonLabel = project.seasonLabel ?? (isSainam ? "Season Test" : "");
   const game = useProject(api, project, settings.appDirectory, manifest.generatedAt);
@@ -160,6 +183,22 @@ export function MainView({
     const timer = setTimeout(() => setNotice(""), 5000);
     return () => clearTimeout(timer);
   }, [notice]);
+  // Re-list when the folder or the dashboard changes: closed projects depend on the latest manifest.
+  useEffect(() => {
+    let live = true;
+    api.instances
+      .list()
+      .then((next) => {
+        if (live) setInstanceList(next);
+      })
+      .catch((error) => {
+        if (live) setNotice(operationError(error, "โหลด Instance ไม่สำเร็จ"));
+      });
+    return () => {
+      live = false;
+    };
+  }, [api, settings.appDirectory, manifest.generatedAt, instancesRevision]);
+  const reloadInstances = () => setInstancesRevision((current) => current + 1);
   // The page being left stays mounted for its fade-out, so a switch reads as one cross-fade.
   useEffect(() => {
     if (!leaving) return;
@@ -201,14 +240,40 @@ export function MainView({
       setLoggingOut(false);
     }
   }
+  function choose(projectId: string) {
+    if (projectId === selectedId || busy) return;
+    setSettings((current) => ({ ...current, selectedProject: projectId }));
+    void api.settings
+      .save({ selectedProject: projectId })
+      .catch((error) => setNotice(operationError(error)));
+  }
   function selectProject(projectId: string) {
-    if (projectId !== selectedId && !busy) {
-      setSettings((current) => ({ ...current, selectedProject: projectId }));
-      void api.settings
-        .save({ selectedProject: projectId })
-        .catch((error) => setNotice(operationError(error)));
-    }
+    choose(projectId);
     go("home");
+  }
+  async function keepProject(item: ClosedProjectSummary) {
+    try {
+      const kept = await api.instances.keep(item.projectId);
+      setInstanceList((current) => ({
+        instances: [kept, ...current.instances],
+        closed: current.closed.filter((entry) => entry.projectId !== item.projectId),
+      }));
+      choose(kept.id);
+      setNotice(`เก็บ ${item.title} ไว้เล่นต่อแล้ว อยู่ในของฉัน`);
+    } catch (error) {
+      setNotice(operationError(error, "เก็บไว้เล่นต่อไม่สำเร็จ"));
+    }
+    reloadInstances();
+  }
+  async function removeTarget(target: { id: string; name: string }) {
+    setRemoving(null);
+    try {
+      await api.instances.remove(target.id);
+      setNotice(`ย้าย ${target.name} ไปถังขยะแล้ว`);
+    } catch (error) {
+      setNotice(operationError(error, "ลบไม่สำเร็จ"));
+    }
+    reloadInstances();
   }
   const updateVisible = ["available", "downloading", "downloaded"].includes(
     update.status,
@@ -234,7 +299,19 @@ export function MainView({
       case "worlds":
         return (
           <>
-            <PageHead eyebrow="เลือกโปรเจกต์" title="โลกทั้งหมด" />
+            <PageHead eyebrow="เลือกโปรเจกต์" title="โลกทั้งหมด">
+              <button className="a-white i-create-btn" onClick={() => setCreating(true)}>
+                <PlusIcon />
+                สร้าง Instance
+              </button>
+            </PageHead>
+            <div className="i-worlds">
+            {manifest.projects.length > 0 && (
+            <>
+            <p className="a-eyebrow i-section a-rise" style={order(1)}>
+              <Icon name="a-sparkle" />
+              Featured
+            </p>
             <div className="a-worlds">
               {manifest.projects.map((item, i) => {
                 if (item.visibility === "locked") {
@@ -327,6 +404,64 @@ export function MainView({
                 );
               })}
             </div>
+            </>
+            )}
+            <p className="a-eyebrow i-section a-rise" style={order(3)}>
+              ของฉัน · {instances.length}
+            </p>
+            <div className="i-mine">
+              {instances.map((item, i) => (
+                <InstanceCard
+                  key={item.id}
+                  name={item.name}
+                  minecraft={item.minecraft}
+                  index={i + 4}
+                  selected={item.id === project.id}
+                  disabled={busy}
+                  onSelect={() => selectProject(item.id)}
+                  onDelete={() => setRemoving({ id: item.id, name: item.name, closed: false })}
+                />
+              ))}
+              {closed.map((item, i) => (
+                <InstanceCard
+                  key={item.projectId}
+                  name={item.title}
+                  minecraft={item.minecraft}
+                  index={instances.length + i + 4}
+                  closed
+                  disabled={busy}
+                  onKeep={() => void keepProject(item)}
+                  onDelete={() => setRemoving({ id: item.projectId, name: item.title, closed: true })}
+                />
+              ))}
+            </div>
+            {instances.length + closed.length === 0 && (
+              <p className="a-list-state">ยังไม่มี Instance · กด “สร้าง Instance” เพื่อเริ่มโลกของคุณเอง</p>
+            )}
+            </div>
+            {removing && (
+              <ConfirmDialog
+                eyebrow={removing.closed ? "ลบโปรเจกต์ที่ปิดแล้ว" : "ลบ Instance"}
+                title={`ลบ ${removing.name}?`}
+                body={`ม็อด โลกเซฟ และรูปทั้งหมดใน${removing.closed ? "โปรเจกต์นี้" : " instance นี้"}จะย้ายไปถังขยะ กู้คืนได้จากถังขยะของ Windows`}
+                confirmLabel={removing.closed ? "ลบโปรเจกต์" : "ลบ Instance"}
+                onCancel={() => setRemoving(null)}
+                onConfirm={() => void removeTarget(removing)}
+              />
+            )}
+            {creating && (
+              <CreateInstanceDialog
+                api={api}
+                onClose={() => setCreating(false)}
+                onCreated={(instance) => {
+                  setCreating(false);
+                  setInstanceList((current) => ({ ...current, instances: [instance, ...current.instances] }));
+                  selectProject(instance.id);
+                  setNotice(`สร้าง ${instance.name} แล้ว · เพิ่มม็อดได้ที่ปุ่มโฟลเดอร์`);
+                  reloadInstances();
+                }}
+              />
+            )}
           </>
         );
       case "details":
@@ -355,8 +490,8 @@ export function MainView({
               {[
                 ["ซีซัน", seasonLabel || "—"],
                 ["Minecraft", project.minecraft.version],
-                ["Forge", project.minecraft.loaderVersion],
-                ["Java", String(project.minecraft.javaMajor)],
+                [loaderName, project.minecraft.loaderVersion],
+                ["Java", selectedInstance ? "อัตโนมัติ" : String(project.minecraft.javaMajor)],
               ].map(([name, value]) => (
                 <div key={name}>
                   <dt>{name}</dt>
@@ -383,6 +518,7 @@ export function MainView({
             open={page === "content"}
             layout="overlay"
             refreshKey={game.revision}
+            browse={selectedInstance?.minecraft}
             onOpenChange={(open) => {
               if (!open) go("home");
             }}
@@ -489,7 +625,11 @@ export function MainView({
   return (
     <div className="a-view" data-page={page}>
       <div className="a-bg" aria-hidden="true">
-        <img className="a-art" src={art} alt="" draggable={false} />
+        {selectedInstance ? (
+          <SkyArt className="a-art" />
+        ) : (
+          <img className="a-art" src={art} alt="" draggable={false} />
+        )}
         <div className="a-veil" />
         <div className="a-stars a-stars-home" />
         <div className="a-sparks">
@@ -500,7 +640,7 @@ export function MainView({
           ))}
         </div>
         <div className="a-page-bg">
-          <img className="a-art-blur" src={art} alt="" draggable={false} />
+          {!selectedInstance && <img className="a-art-blur" src={art} alt="" draggable={false} />}
           <div className="a-veil-page" />
           <div className="a-stars a-stars-page" />
         </div>
@@ -540,10 +680,27 @@ export function MainView({
           </span>
         </button>
       </nav>
+      {nothingToPlay && (
+        <section className={`a-hero${away ? " is-away" : ""}`} aria-label="ยังไม่มีโลกให้เล่น" inert={away}>
+          <h1 className="a-title a-in" style={order(1)}>
+            ยังไม่มีโลกให้เล่น
+          </h1>
+          <p className="a-tagline a-in" style={order(2)}>
+            สร้าง Instance ของคุณเอง หรือเก็บโลกที่ปิดไปแล้วไว้เล่นต่อ
+          </p>
+          <div className="a-chips">
+            <button className="a-chip a-glass a-btn a-in" style={order(3)} onClick={() => go("worlds")}>
+              <Icon name="a-globe" />
+              เลือกโลก
+            </button>
+          </div>
+        </section>
+      )}
       <section
         className={`a-hero${away ? " is-away" : ""}`}
         aria-label={project.title}
         inert={away}
+        hidden={nothingToPlay}
       >
         {seasonLabel && (
           <p className="a-season a-in" style={order(0)}>
@@ -574,7 +731,7 @@ export function MainView({
             Minecraft {project.minecraft.version}
           </span>
           <span className="a-chip a-glass a-in" style={order(4)}>
-            Forge {project.minecraft.loaderVersion}
+            {loaderName} {project.minecraft.loaderVersion}
           </span>
           <button
             className="a-chip a-glass a-btn a-in"
@@ -606,7 +763,7 @@ export function MainView({
             )}
           </button>
         )}
-        <div className={`a-dock a-glass-dark${running ? " is-running" : ""}`}>
+        <div className={`a-dock a-glass-dark${running ? " is-running" : ""}`} hidden={nothingToPlay}>
           <div className="a-dock-status">
             <span className="a-dock-title" role="status">
               <span className="a-dot" aria-hidden="true" />

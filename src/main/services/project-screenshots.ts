@@ -2,7 +2,7 @@ import { mkdir, readdir, realpath, stat } from 'node:fs/promises';
 import type { BigIntStats } from 'node:fs';
 import { open as openFileHandle } from './screenshot-file-access.js';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
-import { isProjectId, type ProjectScreenshotListResult, type ProjectScreenshotReadResult } from '../../shared/types.js';
+import { isGameTargetId, isInstanceId, type ProjectScreenshotListResult, type ProjectScreenshotReadResult } from '../../shared/types.js';
 import { AuthServiceError } from './auth.js';
 
 interface ScreenshotImage {
@@ -39,13 +39,13 @@ function validateName(name: string): void {
 }
 
 async function screenshotDirectory(rootDir: string, projectId: string, create = false): Promise<string | null> {
-  if (!isProjectId(projectId)) throw unavailable('Unknown screenshot project.');
+  if (!isGameTargetId(projectId)) throw unavailable('Unknown screenshot project.');
   const root = resolve(rootDir);
   if (create) await mkdir(root, { recursive: true });
   let parent: string;
   try { parent = await realpath(root); } catch (error) { if (isMissing(error) && !create) return null; throw error; }
   // Resolve every level separately so a project or screenshots junction cannot escape its parent.
-  for (const segment of ['projects', projectId, 'screenshots']) {
+  for (const segment of [isInstanceId(projectId) ? 'instances' : 'projects', projectId, 'screenshots']) {
     const next = join(parent, segment);
     if (create) await mkdir(next, { recursive: false }).catch((error) => {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;

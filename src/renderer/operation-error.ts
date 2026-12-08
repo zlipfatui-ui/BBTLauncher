@@ -9,5 +9,7 @@ export function operationError(error: unknown, fallback = 'FAILED'): string {
   if (/Stop Minecraft/i.test(message)) return 'กรุณาปิด Minecraft ก่อนดำเนินการต่อ';
   if (/current download|being copied/i.test(message)) return 'กรุณารอให้การดาวน์โหลดหรือคัดลอกไฟล์เสร็จก่อน';
   if (/fetch failed|network|ENOTFOUND|ETIMEDOUT/i.test(message)) return 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่';
+  // The launcher's own errors are already written in Thai for the player: show them without Electron's IPC prefix.
+  if (/[฀-๿]/.test(message)) return message.split('\n')[0].replace(/^Error invoking remote method '[^']+': (?:\w*Error: )?/, '');
   return fallback;
 }

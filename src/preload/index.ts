@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type {
   ContentDrawerLayout,
+  CreateInstanceInput,
+  InstanceLoader,
   LauncherSettings,
   LauncherUpdateState,
   ProjectContentKind,
@@ -67,6 +69,19 @@ contextBridge.exposeInMainWorld('bbtLauncher', {
       ipcRenderer.on('project:launchState', listener);
       return () => ipcRenderer.removeListener('project:launchState', listener);
     }
+  },
+  instances: {
+    list: () => ipcRenderer.invoke('instances:list'),
+    create: (input: CreateInstanceInput) => ipcRenderer.invoke('instances:create', input),
+    remove: (id: string) => ipcRenderer.invoke('instances:remove', id),
+    keep: (projectId: string) => ipcRenderer.invoke('instances:keep', projectId),
+    versions: (loader: InstanceLoader) => ipcRenderer.invoke('instances:versions', loader)
+  },
+  modrinth: {
+    search: (instanceId: string, kind: ProjectContentKind, query: string, offset: number) =>
+      ipcRenderer.invoke('modrinth:search', instanceId, kind, query, offset),
+    install: (instanceId: string, kind: ProjectContentKind, projectId: string) =>
+      ipcRenderer.invoke('modrinth:install', instanceId, kind, projectId)
   },
   logs: {
     send: (projectId?: string, note?: string) => ipcRenderer.invoke('logs:send', projectId, note)

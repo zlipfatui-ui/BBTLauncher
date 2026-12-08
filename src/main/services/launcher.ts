@@ -1,9 +1,11 @@
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import type {
+  InstanceLoader,
   LaunchProgress,
   LaunchResult,
   LauncherManifest,
@@ -11,8 +13,9 @@ import type {
   SafeMinecraftProfile
 } from '../../shared/types.js';
 import { AuthServiceError } from './auth.js';
-import { ensureManagedJava } from './managed-java.js';
-import { inspectMinecraftRuntime, writeRuntimeMarker } from './runtime-cache.js';
+import { ensureManagedJava, javaMajorForMinecraft, type ManagedJavaMajor } from './managed-java.js';
+import { inspectLoaderRuntime, inspectMinecraftRuntime, writeRuntimeMarker } from './runtime-cache.js';
+import { gameFolderFor, readInstance } from './instances.js';
 import { clampMemoryMb } from '../../shared/memory.js';
 import { readSystemMemoryInfo } from './system-memory.js';
 import { assertProjectAvailable } from './project-availability.js';
@@ -28,12 +31,22 @@ export interface EnsureInstallOptions {
   rootDir: string;
   projectId: string;
   minecraftVersion: string;
-  loader: 'forge';
+  loader: InstanceLoader;
   loaderVersion: string;
   javaMajor: number;
   javaPath: string;
   onProgress?: (progress: LaunchProgress) => void;
   installStepTimeoutMs?: number;
+}
+
+export const loaderNames: Record<InstanceLoader, string> = { forge: 'Forge', neoforge: 'NeoForge', fabric: 'Fabric' };
+const mojangVersionManifestUrl = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json';
+
+/** The version json each loader installs under minecraft/versions/. */
+export function loaderVersionId(loader: InstanceLoader, minecraftVersion: string, loaderVersion: string): string {
+  if (loader === 'neoforge') return `neoforge-${loaderVersion}`;
+  if (loader === 'fabric') return `fabric-loader-${loaderVersion}-${minecraftVersion}`;
+  return `${minecraftVersion}-forge-${loaderVersion}`;
 }
 
 export interface LaunchMinecraftOptions extends EnsureInstallOptions {
@@ -118,6 +131,83 @@ export async function launchProject({
   });
 }
 
+export interface LaunchInstanceOptions {
+  rootDir: string;
+  instanceId: string;
+  settings: LauncherSettings;
+  profile: SafeMinecraftProfile;
+  minecraftAccessToken?: string;
+  launcher?: LauncherDependency;
+  resolveManagedJava?: (options: { rootDir: string; major: ManagedJavaMajor; onProgress?: (progress: LaunchProgress) => void }) => Promise<string>;
+  /** Mojang's `javaVersion.majorVersion` for a Minecraft version. */
+  readJavaMajor?: (rootDir: string, minecraftVersion: string) => Promise<unknown>;
+  onProgress?: (progress: LaunchProgress) => void;
+}
+
+/** Reads the installed version json first, so an installed instance needs no network. */
+export async function readMinecraftJavaMajor(rootDir: string, minecraftVersion: string, fetchImpl: typeof fetch = fetch): Promise<unknown> {
+  try {
+    const local = JSON.parse(await readFile(join(rootDir, 'minecraft', 'versions', minecraftVersion, `${minecraftVersion}.json`), 'utf8'));
+    return local?.javaVersion?.majorVersion;
+  } catch {
+    // Not installed yet: ask Mojang.
+  }
+  const manifestResponse = await fetchImpl(mojangVersionManifestUrl);
+  if (!manifestResponse.ok) throw new Error(`Minecraft version list failed with HTTP ${manifestResponse.status}.`);
+  const manifest = await manifestResponse.json() as { versions?: Array<{ id: string; url: string }> };
+  const entry = manifest.versions?.find((version) => version.id === minecraftVersion);
+  if (!entry) throw new Error(`Minecraft ${minecraftVersion} was not found in the Mojang version manifest.`);
+  const versionResponse = await fetchImpl(entry.url);
+  if (!versionResponse.ok) throw new Error(`Minecraft ${minecraftVersion} metadata failed with HTTP ${versionResponse.status}.`);
+  return ((await versionResponse.json()) as { javaVersion?: { majorVersion?: unknown } }).javaVersion?.majorVersion;
+}
+
+export async function launchInstance({
+  rootDir,
+  instanceId,
+  settings,
+  profile,
+  minecraftAccessToken,
+  launcher = createXmclLauncher(),
+  resolveManagedJava = (options) => ensureManagedJava(options),
+  readJavaMajor = (root, version) => readMinecraftJavaMajor(root, version),
+  onProgress
+}: LaunchInstanceOptions): Promise<LaunchResult> {
+  readSystemMemoryInfo();
+  const { minecraft } = await readInstance(rootDir, instanceId);
+  onProgress?.({ phase: 'CHECKING_RUNTIME', message: 'Checking cached runtime' });
+  const major = javaMajorForMinecraft(await readJavaMajor(rootDir, minecraft.version));
+  const javaPath = await resolveManagedJava({ rootDir, major, onProgress });
+  const install = await launcher.ensureInstalled({
+    rootDir,
+    projectId: instanceId,
+    minecraftVersion: minecraft.version,
+    loader: minecraft.loader,
+    loaderVersion: minecraft.loaderVersion,
+    javaMajor: major,
+    javaPath,
+    onProgress
+  });
+
+  onProgress?.({ phase: 'LAUNCHING', message: 'Launching Minecraft' });
+  return launcher.launchMinecraft({
+    rootDir,
+    projectId: instanceId,
+    projectDir: gameFolderFor(rootDir, instanceId),
+    minecraftVersion: minecraft.version,
+    loader: minecraft.loader,
+    loaderVersion: minecraft.loaderVersion,
+    javaMajor: major,
+    memoryMb: clampMemoryMb(settings.memoryMb, readSystemMemoryInfo(), settings.memoryMb),
+    width: settings.width,
+    height: settings.height,
+    fullscreen: settings.fullscreen,
+    profile,
+    minecraftAccessToken,
+    javaPath: install.javaPath || javaPath
+  });
+}
+
 export function createXmclLauncher(): LauncherDependency {
   return {
     async ensureInstalled(options) {
@@ -186,6 +276,9 @@ interface XmclModuleSet {
     loaderVersion: string;
     javaPath: string;
   }) => Promise<string>;
+  /** Downloads for NeoForge and Fabric. Default: global fetch. */
+  fetchImpl?: typeof fetch;
+  runNeoForgeInstaller?: (options: { minecraftLocation: string; installerJar: string; javaPath: string }) => Promise<void>;
 }
 
 const defaultInstallStepTimeoutMs = 10 * 60 * 1000;
@@ -226,6 +319,92 @@ function appendLimitedOutput(current: string, next: Buffer): string {
   return combined.length > 8000 ? combined.slice(combined.length - 8000) : combined;
 }
 
+/** Runs an installer jar; rejects with its last output when it exits non-zero. */
+function spawnInstaller(javaPath: string, args: string[], label: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const child = spawn(javaPath, args, {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+    let output = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      output = appendLimitedOutput(output, chunk);
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      output = appendLimitedOutput(output, chunk);
+    });
+    child.once('error', reject);
+    child.once('exit', (code) => {
+      if (code === 0) {
+        resolve();
+        return;
+      }
+      reject(new Error(`${label} exited with code ${code ?? 'unknown'}.${output ? `\n${output}` : ''}`));
+    });
+  });
+}
+
+/** Forge's installer spells the flag --installClient; NeoForge's fork may only know --install-client. */
+async function runNeoForgeInstallerJar({ minecraftLocation, installerJar, javaPath }: { minecraftLocation: string; installerJar: string; javaPath: string }): Promise<void> {
+  try {
+    await spawnInstaller(javaPath, ['-jar', installerJar, '--installClient', minecraftLocation], 'NeoForge installer');
+  } catch (error) {
+    if (!/not a recognized option|UnrecognizedOption/i.test(error instanceof Error ? error.message : String(error))) throw error;
+    await spawnInstaller(javaPath, ['-jar', installerJar, '--install-client', minecraftLocation], 'NeoForge installer');
+  }
+}
+
+async function installNeoForge(options: {
+  minecraftLocation: string;
+  loaderVersion: string;
+  javaPath: string;
+  fetchImpl: typeof fetch;
+  run: NonNullable<XmclModuleSet['runNeoForgeInstaller']>;
+}): Promise<void> {
+  const url = `https://maven.neoforged.net/releases/net/neoforged/neoforge/${options.loaderVersion}/neoforge-${options.loaderVersion}-installer.jar`;
+  const checksumResponse = await options.fetchImpl(`${url}.sha1`);
+  if (!checksumResponse.ok) throw new Error(`NeoForge checksum download failed with HTTP ${checksumResponse.status}.`);
+  const expected = (await checksumResponse.text()).trim().slice(0, 40).toLowerCase();
+  if (!/^[a-f0-9]{40}$/.test(expected)) throw new Error('NeoForge checksum response did not contain a SHA-1 hash.');
+  const response = await options.fetchImpl(url);
+  if (!response.ok) throw new Error(`NeoForge installer download failed with HTTP ${response.status}.`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (createHash('sha1').update(bytes).digest('hex') !== expected) {
+    throw new Error('NeoForge installer checksum verification failed.');
+  }
+
+  const installerDir = join(options.minecraftLocation, '.bbt-installers');
+  await mkdir(installerDir, { recursive: true });
+  const installerJar = join(installerDir, `neoforge-${options.loaderVersion}-installer.jar`);
+  await writeFile(installerJar, bytes);
+  try {
+    await ensureLauncherProfiles(options.minecraftLocation);
+    await options.run({ minecraftLocation: options.minecraftLocation, installerJar, javaPath: options.javaPath });
+  } finally {
+    await rm(installerJar, { force: true });
+  }
+}
+
+/** Fabric's own installer writes this profile json too; libraries then come through installDependencies. */
+async function installFabricProfile(options: {
+  minecraftLocation: string;
+  minecraftVersion: string;
+  loaderVersion: string;
+  versionId: string;
+  fetchImpl: typeof fetch;
+}): Promise<void> {
+  const url = `https://meta.fabricmc.net/v2/versions/loader/${encodeURIComponent(options.minecraftVersion)}/${encodeURIComponent(options.loaderVersion)}/profile/json`;
+  const response = await options.fetchImpl(url);
+  if (!response.ok) throw new Error(`Fabric profile download failed with HTTP ${response.status}.`);
+  const profile = await response.json() as Record<string, unknown>;
+  if (typeof profile !== 'object' || profile === null || profile.inheritsFrom !== options.minecraftVersion) {
+    throw new Error('Fabric profile does not match this Minecraft version.');
+  }
+  const versionDir = join(options.minecraftLocation, 'versions', options.versionId);
+  await mkdir(versionDir, { recursive: true });
+  await writeFile(join(versionDir, `${options.versionId}.json`), JSON.stringify({ ...profile, id: options.versionId }, null, 2));
+}
+
 async function runForgeInstallerJar({
   minecraftLocation,
   minecraftVersion,
@@ -254,27 +433,7 @@ async function runForgeInstallerJar({
     throw new Error(`Forge installer jar was not found at ${installerJar}.`);
   }
 
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(javaPath, ['-jar', installerJar, '--installClient', minecraftLocation], {
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe']
-    });
-    let output = '';
-    child.stdout.on('data', (chunk: Buffer) => {
-      output = appendLimitedOutput(output, chunk);
-    });
-    child.stderr.on('data', (chunk: Buffer) => {
-      output = appendLimitedOutput(output, chunk);
-    });
-    child.once('error', reject);
-    child.once('exit', (code) => {
-      if (code === 0) {
-        resolve();
-        return;
-      }
-      reject(new Error(`Forge installer exited with code ${code ?? 'unknown'}.${output ? `\n${output}` : ''}`));
-    });
-  });
+  await spawnInstaller(javaPath, ['-jar', installerJar, '--installClient', minecraftLocation], 'Forge installer');
 
   return `${minecraftVersion}-forge-${loaderVersion}`;
 }
@@ -282,9 +441,50 @@ async function runForgeInstallerJar({
 export function createXmclLauncherFromModules(modules: XmclModuleSet): LauncherDependency {
   const resolveJava = modules.resolveJavaExecutable || resolveJavaExecutable;
   const installForgeWithJar = modules.runForgeInstallerJar || runForgeInstallerJar;
+  const fetchImpl = modules.fetchImpl || fetch;
+
+  async function ensureLoaderInstalled(options: EnsureInstallOptions): Promise<{ javaPath?: string }> {
+    const minecraftLocation = join(options.rootDir, 'minecraft');
+    const javaPath = options.javaPath || (await resolveJava(options.javaMajor));
+    const versionId = loaderVersionId(options.loader, options.minecraftVersion, options.loaderVersion);
+    const marker = { rootDir: options.rootDir, projectId: options.projectId, minecraftVersion: options.minecraftVersion, loaderVersion: options.loaderVersion, javaPath, versionId };
+    if ((await inspectLoaderRuntime(marker)).complete) return { javaPath };
+
+    const versionList = await modules.installer.Installer.getVersionList();
+    const vanillaVersion = versionList.versions.find((version) => version.id === options.minecraftVersion);
+    if (!vanillaVersion) {
+      throw new Error(`Minecraft ${options.minecraftVersion} was not found in the Mojang version manifest.`);
+    }
+    const timeoutMs = options.installStepTimeoutMs ?? defaultInstallStepTimeoutMs;
+    options.onProgress?.({ phase: 'INSTALLING_MINECRAFT', message: `Installing Minecraft ${options.minecraftVersion}` });
+    await withInstallTimeout(modules.installer.Installer.install('client', vanillaVersion, minecraftLocation), 'Minecraft install', timeoutMs);
+
+    const loaderName = loaderNames[options.loader];
+    options.onProgress?.({ phase: 'INSTALLING_FORGE', message: `Installing ${loaderName} ${options.loaderVersion}` });
+    if (options.loader === 'neoforge') {
+      await withInstallTimeout(
+        installNeoForge({ minecraftLocation, loaderVersion: options.loaderVersion, javaPath, fetchImpl, run: modules.runNeoForgeInstaller || runNeoForgeInstallerJar }),
+        'NeoForge install',
+        timeoutMs
+      );
+    } else {
+      await withInstallTimeout(
+        installFabricProfile({ minecraftLocation, minecraftVersion: options.minecraftVersion, loaderVersion: options.loaderVersion, versionId, fetchImpl }),
+        'Fabric install',
+        timeoutMs
+      );
+    }
+
+    options.onProgress?.({ phase: 'DOWNLOADING_LIBRARIES', message: `Downloading Minecraft and ${loaderName} libraries` });
+    const resolvedVersion = await withInstallTimeout(modules.core.Version.parse(minecraftLocation, versionId), 'Minecraft version parse', timeoutMs);
+    await withInstallTimeout(modules.installer.Installer.installDependencies(resolvedVersion), 'Minecraft dependency install', timeoutMs);
+    await writeRuntimeMarker(marker);
+    return { javaPath };
+  }
 
   return {
     async ensureInstalled(options) {
+      if (options.loader !== 'forge') return ensureLoaderInstalled(options);
       const minecraftLocation = join(options.rootDir, 'minecraft');
       const javaPath = options.javaPath || (await resolveJava(options.javaMajor));
       const runtime = await inspectMinecraftRuntime({
@@ -380,7 +580,7 @@ export function createXmclLauncherFromModules(modules: XmclModuleSet): LauncherD
         throw new AuthServiceError('AUTH_REQUIRED', 'Login to Microsoft before launching Minecraft.');
       }
       const minecraftLocation = join(options.rootDir, 'minecraft');
-      const version = `${options.minecraftVersion}-forge-${options.loaderVersion}`;
+      const version = loaderVersionId(options.loader, options.minecraftVersion, options.loaderVersion);
       const javaPath = options.javaPath || (await resolveJava(options.javaMajor));
 
       const output = modules.openJvmOutput?.(options.projectDir) ?? { stdio: 'ignore' as const, release: () => undefined };

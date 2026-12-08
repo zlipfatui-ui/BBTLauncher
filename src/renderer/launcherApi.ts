@@ -1,23 +1,32 @@
-import type {
-  AuthState,
-  ContentDrawerLayout,
-  IpcResult,
-  LaunchResult,
-  LauncherUpdateState,
-  LauncherManifest,
-  LauncherSettings,
-  LogReportResult,
-  ProjectLaunchState,
-  ProjectContentImportResult,
-  ProjectContentKind,
-  ProjectContentListResult,
-  ProjectProgressEvent,
-  ProjectStateResult,
-  ProjectScreenshotListResult,
-  ProjectScreenshotReadResult,
-  SystemMemoryInfo,
-  SafeMinecraftProfile,
-  SyncResult
+import {
+  isInstanceId,
+  type AuthState,
+  type ContentDrawerLayout,
+  type CreateInstanceInput,
+  type InstanceListResult,
+  type InstanceLoader,
+  type InstanceSummary,
+  type IpcResult,
+  type LaunchResult,
+  type LauncherUpdateState,
+  type LauncherManifest,
+  type LauncherSettings,
+  type LoaderVersionList,
+  type LogReportResult,
+  type ModrinthInstallResult,
+  type ModrinthSearchResult,
+  type ProjectLaunchState,
+  type ProjectContentEntry,
+  type ProjectContentImportResult,
+  type ProjectContentKind,
+  type ProjectContentListResult,
+  type ProjectProgressEvent,
+  type ProjectStateResult,
+  type ProjectScreenshotListResult,
+  type ProjectScreenshotReadResult,
+  type SystemMemoryInfo,
+  type SafeMinecraftProfile,
+  type SyncResult
 } from '../shared/types';
 
 export interface LauncherApi {
@@ -61,6 +70,17 @@ export interface LauncherApi {
     };
     onProgress(listener: (progress: ProjectProgressEvent) => void): () => void;
     onLaunchState(listener: (state: ProjectLaunchState) => void): () => void;
+  };
+  instances: {
+    list(): Promise<InstanceListResult>;
+    create(input: CreateInstanceInput): Promise<InstanceSummary>;
+    remove(id: string): Promise<void>;
+    keep(projectId: string): Promise<InstanceSummary>;
+    versions(loader: InstanceLoader): Promise<LoaderVersionList>;
+  };
+  modrinth: {
+    search(instanceId: string, kind: ProjectContentKind, query: string, offset: number): Promise<ModrinthSearchResult>;
+    install(instanceId: string, kind: ProjectContentKind, projectId: string): Promise<ModrinthInstallResult>;
   };
   logs: {
     send(projectId?: string, note?: string): Promise<LogReportResult>;
@@ -142,9 +162,44 @@ export const fallbackManifest: LauncherManifest = {
 };
 
 /** Dev-only: `?scenario=` picks which game/updater state the browser preview shows. */
-export const devScenarios = ['install', 'ready', 'repair', 'update', 'running', 'launcher-update', 'launcher-downloading'] as const;
+export const devScenarios = ['install', 'ready', 'repair', 'update', 'running', 'launcher-update', 'launcher-downloading', 'empty'] as const;
 export function devScenario(): string {
   return import.meta.env.DEV ? new URLSearchParams(location.search).get('scenario') ?? 'install' : 'install';
+}
+
+/** Browser preview only: instances, their content and Modrinth installs live in memory. */
+const preview: InstanceListResult = import.meta.env.DEV && devScenario() !== 'empty'
+  ? {
+      instances: [
+        { id: 'i_create0001', name: 'Create ทดสอบ', minecraft: { version: '1.21.1', loader: 'fabric', loaderVersion: '0.16.9' }, createdAt: '2026-12-08T10:00:00.000Z' },
+        { id: 'i_friends001', name: 'เพื่อน ๆ Survival', minecraft: { version: '1.21.1', loader: 'neoforge', loaderVersion: '21.1.77' }, createdAt: '2026-12-07T10:00:00.000Z' }
+      ],
+      closed: [{ projectId: 'season-0', title: 'Season 0', minecraft: { version: '1.20.1', loader: 'forge', loaderVersion: '47.4.20' } }]
+    }
+  : { instances: [], closed: [] };
+const previewContent = new Map<string, ProjectContentEntry[]>();
+const previewSlugs = new Map<string, string>();
+const previewWait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function previewAdd(projectId: string, kind: ProjectContentKind, name: string, size: number): ProjectContentEntry {
+  const key = `${projectId}:${kind}`;
+  const entry: ProjectContentEntry = { relativePath: `${kind}/${name}`, name, kind, source: 'user', size, modifiedAt: new Date().toISOString(), enabled: true, canDelete: true };
+  previewContent.set(key, [...(previewContent.get(key) ?? []).filter((item) => item.name !== name), entry]);
+  return entry;
+}
+
+function previewEdit(projectId: string, kind: ProjectContentKind, change: (entries: ProjectContentEntry[]) => ProjectContentEntry[]) {
+  const key = `${projectId}:${kind}`;
+  previewContent.set(key, change(previewContent.get(key) ?? []));
+}
+
+function previewVersions(loader: InstanceLoader): LoaderVersionList {
+  const minecraft = loader === 'neoforge' ? ['1.21.4', '1.21.1', '1.20.6', '1.20.4', '1.20.2'] : ['1.21.4', '1.21.1', '1.20.6', '1.20.4', '1.20.1', '1.19.2', '1.18.2'];
+  const versionsFor = (mc: string) =>
+    loader === 'fabric' ? ['0.16.9', '0.16.7', '0.15.11']
+      : loader === 'neoforge' ? [`${mc.slice(2)}.20`, `${mc.slice(2)}.12`]
+        : mc === '1.20.1' ? ['47.4.20', '47.4.10', '47.3.0'] : ['52.0.38', '52.0.31'];
+  return { minecraft, loaderVersions: Object.fromEntries(minecraft.map((mc) => [mc, { versions: versionsFor(mc), recommended: versionsFor(mc)[0] }])) };
 }
 
 export const fallbackApi: LauncherApi = {
@@ -213,11 +268,13 @@ export const fallbackApi: LauncherApi = {
   },
   manifest: {
     async refresh() {
-      return fallbackManifest;
+      // 'empty': the dashboard has closed every project.
+      return devScenario() === 'empty' ? { ...fallbackManifest, projects: [] } : fallbackManifest;
     }
   },
   project: {
-    async getState() {
+    async getState(projectId) {
+      if (isInstanceId(projectId)) return { state: 'ready', missing: 0, changed: 0, stale: 0 };
       const scenario = devScenario();
       if (scenario === 'repair') return { state: 'update', missing: 3, changed: 2, stale: 0 };
       if (scenario === 'update') return { state: 'update', missing: 0, changed: 0, stale: 0 };
@@ -244,17 +301,18 @@ export const fallbackApi: LauncherApi = {
       async openFolder() { return desktopUnavailable(); }
     },
     content: {
-      async list() {
-        return { entries: [], classificationAvailable: true };
+      async list(projectId, kind) {
+        return { entries: isInstanceId(projectId) ? previewContent.get(`${projectId}:${kind}`) ?? [] : [], classificationAvailable: true };
       },
-      async importFiles() {
-        return { status: 'complete', imported: [], conflicts: [], rejected: [] };
+      async importFiles(projectId, kind, files) {
+        const imported = isInstanceId(projectId) ? files.map((file) => previewAdd(projectId, kind, file.name, file.size)) : [];
+        return { status: 'complete', imported, conflicts: [], rejected: [] };
       },
-      async trash() {
-        return undefined;
+      async trash(projectId, kind, relativePath) {
+        previewEdit(projectId, kind, (entries) => entries.filter((entry) => entry.relativePath !== relativePath));
       },
-      async setEnabled() {
-        return undefined;
+      async setEnabled(projectId, kind, relativePath, enabled) {
+        previewEdit(projectId, kind, (entries) => entries.map((entry) => (entry.relativePath === relativePath ? { ...entry, enabled } : entry)));
       },
       async openFolder() {
         return undefined;
@@ -265,6 +323,85 @@ export const fallbackApi: LauncherApi = {
     },
     onLaunchState() {
       return () => undefined;
+    }
+  },
+  instances: {
+    async list() {
+      return { instances: [...preview.instances], closed: [...preview.closed] };
+    },
+    async create(input) {
+      await previewWait(300);
+      const instance: InstanceSummary = {
+        id: `i_${Math.random().toString(36).slice(2, 12).padEnd(10, '0')}`,
+        name: input.name.trim(),
+        minecraft: { version: input.minecraftVersion, loader: input.loader, loaderVersion: input.loaderVersion },
+        createdAt: new Date().toISOString()
+      };
+      preview.instances.unshift(instance);
+      return instance;
+    },
+    async remove(id) {
+      preview.instances = preview.instances.filter((item) => item.id !== id);
+      preview.closed = preview.closed.filter((item) => item.projectId !== id);
+    },
+    async keep(projectId) {
+      const closed = preview.closed.find((item) => item.projectId === projectId);
+      if (!closed) throw new Error('โปรเจกต์นี้ยังเปิดให้เล่นอยู่');
+      preview.closed = preview.closed.filter((item) => item !== closed);
+      const instance: InstanceSummary = {
+        id: `i_${Math.random().toString(36).slice(2, 12).padEnd(10, '0')}`,
+        name: closed.title,
+        minecraft: closed.minecraft,
+        createdAt: new Date().toISOString(),
+        origin: { projectId, title: closed.title }
+      };
+      preview.instances.unshift(instance);
+      return instance;
+    },
+    async versions(loader) {
+      await previewWait(400);
+      return previewVersions(loader);
+    }
+  },
+  modrinth: {
+    // The preview asks Modrinth directly; the desktop app does it from the main process.
+    async search(instanceId, kind, query, offset) {
+      const instance = preview.instances.find((item) => item.id === instanceId);
+      if (!instance) throw new Error('ไม่พบ Instance นี้');
+      const { loader, version } = instance.minecraft;
+      const facets = kind === 'mods'
+        ? [['project_type:mod'], [`categories:${loader}`], [`versions:${version}`]]
+        : kind === 'resourcepacks' ? [['project_type:resourcepack'], [`versions:${version}`]] : [['project_type:shader'], ['categories:iris']];
+      const params = new URLSearchParams({ query, facets: JSON.stringify(facets), limit: '20', offset: String(offset), index: 'relevance' });
+      const response = await fetch(`https://api.modrinth.com/v2/search?${params}`);
+      if (!response.ok) throw new Error(`Modrinth ตอบกลับผิดพลาด (${response.status})`);
+      const body = (await response.json()) as {
+        hits: Array<{ project_id: string; slug: string; title: string; author: string; description: string; downloads: number; icon_url?: string }>;
+        total_hits: number;
+      };
+      const installed = new Set((previewContent.get(`${instanceId}:${kind}`) ?? []).map((entry) => entry.name));
+      const extension = kind === 'mods' ? '.jar' : '.zip';
+      return {
+        total: body.total_hits,
+        hits: body.hits.map((hit) => {
+          previewSlugs.set(hit.project_id, hit.slug);
+          return {
+            projectId: hit.project_id,
+            title: hit.title,
+            author: hit.author,
+            description: hit.description,
+            ...(hit.icon_url ? { iconUrl: hit.icon_url } : {}),
+            downloads: hit.downloads,
+            installed: installed.has(`${hit.slug}${extension}`)
+          };
+        })
+      };
+    },
+    async install(instanceId, kind, projectId) {
+      await previewWait(900);
+      const name = `${previewSlugs.get(projectId) ?? projectId}${kind === 'mods' ? '.jar' : '.zip'}`;
+      previewAdd(instanceId, kind, name, 400_000);
+      return { installed: [name] };
     }
   },
   logs: {

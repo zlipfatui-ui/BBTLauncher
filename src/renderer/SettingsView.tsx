@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from "react";
-import type { LauncherSettings, SystemMemoryInfo } from "../shared/types";
+import { isInstanceId, type LauncherSettings, type SystemMemoryInfo } from "../shared/types";
 import { getMemoryRange } from "../shared/memory";
 import type { LauncherApi } from "./launcherApi";
 import { Icon, PageHead } from "./Visuals";
@@ -317,7 +317,8 @@ export function SettingsView({
               />
             </label>
           </section>
-          <LogReportSection api={api} projectId={projectId} />
+          {/* Instances are the player's own setups: their logs are not the admins' to read. */}
+          {!isInstanceId(projectId) && <LogReportSection api={api} projectId={projectId} />}
         </div>
       </div>
     </>

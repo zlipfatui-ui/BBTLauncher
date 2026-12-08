@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { sha256File } from './hash.js';
 
-const gameDataEntries = ['projects', 'minecraft', 'runtimes', 'metadata', '.bbt-pack-author'];
+const gameDataEntries = ['projects', 'instances', 'minecraft', 'runtimes', 'metadata', '.bbt-pack-author'];
 
 async function statIfPresent(path: string) {
   try { return await lstat(path); }

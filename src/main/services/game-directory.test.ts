@@ -27,6 +27,18 @@ describe('game directory relocation', () => {
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 
+  it('copies instances to the new game folder', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'bbt-relocate-'));
+    const old = join(root, 'old');
+    const next = join(root, 'next');
+    try {
+      await mkdir(join(old, 'instances/i_k3v9q2m7xa/mods'), { recursive: true });
+      await writeFile(join(old, 'instances/i_k3v9q2m7xa/instance.json'), '{"id":"i_k3v9q2m7xa"}');
+      await prepareGameDirectory(old, next);
+      expect(await readFile(join(next, 'instances/i_k3v9q2m7xa/instance.json'), 'utf8')).toBe('{"id":"i_k3v9q2m7xa"}');
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
   it('refuses conflicting destination files without changing settings or overwriting either copy', async () => {
     const root = await mkdtemp(join(tmpdir(), 'bbt-relocate-'));
     const old = join(root, 'old'); const next = join(root, 'new');

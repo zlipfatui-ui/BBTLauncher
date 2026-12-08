@@ -220,3 +220,11 @@ describe('manifest client', () => {
     expect(signal).toBeInstanceOf(AbortSignal);
   });
 });
+
+describe('manifest without projects', () => {
+  it('accepts a manifest with zero visible projects', () => {
+    expect(validateLauncherManifest({ schemaVersion: 1, generatedAt: '2026-12-08T00:00:00.000Z', projects: [] }).projects).toEqual([]);
+    const allHidden = { schemaVersion: 1, generatedAt: '2026-12-08T00:00:00.000Z', projects: [{ id: 'northvale', visibility: 'hidden' }] };
+    expect(validateLauncherManifest(allHidden).projects).toEqual([]);
+  });
+});

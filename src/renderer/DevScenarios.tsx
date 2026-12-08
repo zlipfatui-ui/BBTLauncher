@@ -8,6 +8,7 @@ const labels: Record<(typeof devScenarios)[number], string> = {
   running: "Running",
   "launcher-update": "Launcher update",
   "launcher-downloading": "Launcher downloading",
+  empty: "Nothing to play",
 };
 
 /** Browser-preview only: jump between game and updater states to test the UI. */

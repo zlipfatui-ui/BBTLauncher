@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import type { LauncherSettings } from '../../shared/types.js';
-import { SAINAM_PROJECT_ID, isProjectId } from '../../shared/types.js';
+import { SAINAM_PROJECT_ID, isGameTargetId } from '../../shared/types.js';
 import { clampMemoryMb, getMemoryRange } from '../../shared/memory.js';
 import { readSystemMemoryInfo } from './system-memory.js';
 
@@ -45,7 +45,7 @@ function normalizeSettings(rootDir: string, value: Partial<LauncherSettings>): L
     fullscreen: Boolean(value.fullscreen),
     memoryMb,
     // Any manifest project id; the renderer falls back to the first playable project if it disappears.
-    selectedProject: isProjectId(value.selectedProject) ? value.selectedProject : defaults.selectedProject,
+    selectedProject: isGameTargetId(value.selectedProject) ? value.selectedProject : defaults.selectedProject,
     starMotion: typeof value.starMotion === 'boolean' ? value.starMotion : true
   };
 }

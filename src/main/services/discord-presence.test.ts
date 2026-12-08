@@ -148,3 +148,20 @@ describe('Discord presence state machine', () => {
     expect(rpc.stop).toHaveBeenCalledOnce();
   });
 });
+
+describe('instance presence', () => {
+  it('shows the instance loader in Discord', () => {
+    const rpc = createRpc();
+    const presence = createDiscordPresenceService({
+      rpc,
+      now: () => 1_725_000_000_000,
+      describeProject: () => ({ title: 'Instance ส่วนตัว', minecraftVersion: '1.21.1', loaderVersion: '21.1.77', loaderName: 'NeoForge' })
+    });
+    presence.start();
+    presence.updateLaunchState({ status: 'running', projectId: 'i_abcdefghij', startedAt: '2026-12-08T00:00:00.000Z' });
+    expect(rpc.setActivity).toHaveBeenLastCalledWith(expect.objectContaining({
+      details: 'กำลังเล่น Instance ส่วนตัว',
+      state: 'Minecraft 1.21.1 • NeoForge 21.1.77'
+    }));
+  });
+});
