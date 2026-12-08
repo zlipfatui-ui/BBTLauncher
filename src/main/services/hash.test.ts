@@ -66,6 +66,7 @@ describe('sha256File', () => {
       useHashCacheFile(cache);
       expect(await sha256File(file)).toBe(expected('aaaa'));
     } finally {
+      await flushHashCache(); // the cache write lands in dir; removing dir under it fails with ENOTEMPTY
       await rm(dir, { recursive: true, force: true });
     }
   });
