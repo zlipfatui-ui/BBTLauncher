@@ -40,3 +40,7 @@ options.txt
 *.account
 msal-cache.bin
 legacy-live-refresh-token.bin
+
+# Rust native module build output (npm run build:native)
+native/target/
+native/*.node

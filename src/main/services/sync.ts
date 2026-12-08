@@ -4,7 +4,8 @@ import { lstat, mkdir, open, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { LauncherFile, LauncherFileSyncMode, LauncherManifest, SyncResult } from '../../shared/types.js';
 import { normalizeProjectFilePath, assertInsideDirectory } from './path-safety.js';
-import { sha256File } from './hash.js';
+import { rememberFileHash, sha256Files } from './hash.js';
+import { loadNative } from './native.js';
 import {
   isForbiddenProjectManifestPath,
   isIgnoredPlayerLocalProjectManifestPath,
@@ -42,13 +43,6 @@ function findProject(manifest: LauncherManifest, projectId: string) {
   const project = manifest.projects.find((entry) => entry.id === projectId);
   if (!project) throw new Error(`Project not found in launcher manifest: ${projectId}`);
   return project;
-}
-
-async function isFileClean(destination: string, file: LauncherFile): Promise<boolean> {
-  if (!existsSync(destination)) return false;
-  const fileStat = await stat(destination);
-  if (fileStat.size !== file.size) return false;
-  return (await sha256File(destination)) === file.sha256.toUpperCase();
 }
 
 interface SyncManifestFile {
@@ -95,24 +89,23 @@ async function isRegularFile(destination: string): Promise<boolean> {
   }
 }
 
-async function isManifestFileClean(
+/** 'verify' means the size matches and only the hash can tell; those are hashed together afterwards. */
+async function manifestFileState(
   destination: string,
   file: LauncherFile,
   syncMode: LauncherFileSyncMode,
   disabledDestination?: string,
   previouslySeeded = false
-): Promise<boolean> {
+): Promise<'clean' | 'dirty' | 'verify'> {
   if (disabledDestination) {
-    if (await isRegularFile(destination)) return true;
-    if (await isRegularFile(disabledDestination)) return true;
-    return previouslySeeded;
+    if (await isRegularFile(destination)) return 'clean';
+    if (await isRegularFile(disabledDestination)) return 'clean';
+    return previouslySeeded ? 'clean' : 'dirty';
   }
-  if (!existsSync(destination)) return false;
-  if (syncMode === 'seed') {
-    const fileStat = await stat(destination);
-    return fileStat.isFile();
-  }
-  return isFileClean(destination, file);
+  if (!existsSync(destination)) return 'dirty';
+  const fileStat = await stat(destination);
+  if (syncMode === 'seed') return fileStat.isFile() ? 'clean' : 'dirty';
+  return fileStat.size === file.size ? 'verify' : 'dirty';
 }
 
 async function removeStaleManagedRequiredFiles(
@@ -155,6 +148,9 @@ async function removeRetiredSaiNamMigrationFiles(
 const DOWNLOAD_STALL_MS = 30_000;
 
 const DOWNLOAD_ATTEMPTS = 3;
+
+/** Files downloaded at once by the Rust path; one at a time left most of the line idle. */
+const DOWNLOAD_CONCURRENCY = 6;
 
 /** A missing or forbidden file will not fix itself; anything else (network, 5xx, bad bytes) is worth another try. */
 function isRetryableDownloadError(error: unknown): boolean {
@@ -219,7 +215,7 @@ export async function syncProject({
   projectId,
   manifest,
   baseUrl,
-  fetchImpl = fetch,
+  fetchImpl,
   stallTimeoutMs = DOWNLOAD_STALL_MS,
   retryDelayMs = 1000,
   onProgress
@@ -246,6 +242,7 @@ export async function syncProject({
   if (!hasProjectDirectory) await writeManagedProjectIndex(rootDir, projectId, []);
   const previouslyManagedPaths = new Set(managedIndex.files.map((file) => file.path));
 
+  const checks: Array<(typeof pendingFiles)[number] & { state: 'clean' | 'dirty' | 'verify' }> = [];
   for (const { file, path: safePath, syncMode } of manifestFiles) {
     const destination = resolveProjectFile(rootDir, projectId, safePath);
     const isResourcePack = isResourcePackPath(safePath);
@@ -255,47 +252,80 @@ export async function syncProject({
           join(rootDir, 'projects', projectId, `${safePath}.disabled`)
         )
       : undefined;
-    if (await isManifestFileClean(
+    const state = await manifestFileState(
       destination,
       file,
       syncMode,
       disabledDestination,
       isResourcePack && previouslyManagedPaths.has(safePath)
-    )) {
-      skipped += 1;
-    } else {
-      pendingFiles.push({ file, path: safePath, syncMode, destination });
-    }
+    );
+    checks.push({ file, path: safePath, syncMode, destination, state });
+  }
+  const toVerify = checks.filter((check) => check.state === 'verify');
+  const hashes = await sha256Files(toVerify.map((check) => check.destination));
+  toVerify.forEach((check, index) => {
+    check.state = hashes[index] === check.file.sha256.toUpperCase() ? 'clean' : 'dirty';
+  });
+  for (const { state, ...entry } of checks) {
+    if (state === 'clean') skipped += 1;
+    else pendingFiles.push(entry);
   }
 
   const totalBytes = pendingFiles.reduce((total, entry) => total + entry.file.size, 0);
   let downloaded = 0;
   let downloadedBytes = 0;
+  const tempPathFor = (safePath: string) =>
+    assertInsideDirectory(join(rootDir, 'tmp'), join(rootDir, 'tmp', projectId, safePath));
+  // An injected fetch (tests) keeps the JavaScript loop; otherwise Rust downloads when its module is built.
+  const native = fetchImpl || !pendingFiles.length ? null : loadNative();
 
-  for (const { file, path: safePath, destination } of pendingFiles) {
-    const requestUrl = new URL(file.url, baseUrl).toString();
-    const tempPath = assertInsideDirectory(join(rootDir, 'tmp'), join(rootDir, 'tmp', projectId, safePath));
-    for (let attempt = 1; ; attempt += 1) {
-      let attemptBytes = 0;
-      try {
-        await downloadVerified(fetchImpl, requestUrl, file, tempPath, stallTimeoutMs, (bytes) => {
-          attemptBytes += bytes;
-          downloadedBytes += bytes;
-          onProgress?.({ file: file.path, downloadedBytes, totalBytes });
-        });
-        break;
-      } catch (error) {
-        downloadedBytes -= attemptBytes;
-        if (attempt >= DOWNLOAD_ATTEMPTS || !isRetryableDownloadError(error)) throw error;
-        await new Promise((resolve) => setTimeout(resolve, retryDelayMs * attempt));
+  if (native) {
+    let finished = false;
+    await native.downloadFiles(
+      pendingFiles.map(({ file, path: safePath, destination }) => ({
+        url: new URL(file.url, baseUrl).toString(),
+        tempPath: tempPathFor(safePath),
+        destination,
+        size: file.size,
+        sha256: file.sha256,
+        label: file.path
+      })),
+      { concurrency: DOWNLOAD_CONCURRENCY, stallMs: stallTimeoutMs, attempts: DOWNLOAD_ATTEMPTS, retryDelayMs },
+      // Events still queued from Rust's threads are dropped, so progress never moves back after the final 100%.
+      (progress) => { if (!finished) onProgress?.({ ...progress, totalBytes }); }
+    );
+    finished = true;
+    for (const { file, destination } of pendingFiles) await rememberFileHash(destination, file.sha256);
+    downloaded = pendingFiles.length;
+    downloadedBytes = totalBytes;
+    onProgress?.({ file: pendingFiles[pendingFiles.length - 1].file.path, downloadedBytes, totalBytes });
+  } else {
+    for (const { file, path: safePath, destination } of pendingFiles) {
+      const requestUrl = new URL(file.url, baseUrl).toString();
+      const tempPath = tempPathFor(safePath);
+      for (let attempt = 1; ; attempt += 1) {
+        let attemptBytes = 0;
+        try {
+          await downloadVerified(fetchImpl ?? fetch, requestUrl, file, tempPath, stallTimeoutMs, (bytes) => {
+            attemptBytes += bytes;
+            downloadedBytes += bytes;
+            onProgress?.({ file: file.path, downloadedBytes, totalBytes });
+          });
+          break;
+        } catch (error) {
+          downloadedBytes -= attemptBytes;
+          if (attempt >= DOWNLOAD_ATTEMPTS || !isRetryableDownloadError(error)) throw error;
+          await new Promise((resolve) => setTimeout(resolve, retryDelayMs * attempt));
+        }
       }
+
+      await mkdir(dirname(destination), { recursive: true });
+      await rm(destination, { force: true });
+      await rename(tempPath, destination);
+      await rememberFileHash(destination, file.sha256);
+
+      downloaded += 1;
     }
-
-    await mkdir(dirname(destination), { recursive: true });
-    await rm(destination, { force: true });
-    await rename(tempPath, destination);
-
-    downloaded += 1;
   }
 
   await removeStaleManagedRequiredFiles(rootDir, projectId, manifestFiles, managedIndex);

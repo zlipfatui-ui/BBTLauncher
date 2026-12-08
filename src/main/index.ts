@@ -42,9 +42,11 @@ import { readSystemMemoryInfo } from './services/system-memory.js';
 import { createProjectScreenshotsService } from './services/project-screenshots.js';
 import { registerProjectScreenshotsIpc } from './services/project-screenshots-ipc.js';
 import { assertProjectAvailable } from './services/project-availability.js';
+import { useHashCacheFile } from './services/hash.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const launcherRoot = resolveLauncherRoot();
+useHashCacheFile(join(launcherRoot, 'metadata', 'file-hashes.json'));
 const runtimeOperations = createRuntimeOperations();
 const manifestBaseUrl =
   process.env.BBT_MANIFEST_BASE_URL || 'https://webbbt.zlipfatui.workers.dev';

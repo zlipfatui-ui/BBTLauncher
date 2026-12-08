@@ -1,0 +1,24 @@
+[package]
+name = "bbt-native"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi = { version = "2", default-features = false, features = ["napi4", "async"] }
+napi-derive = "2"
+sha2 = "0.10"
+# native-tls is Windows' own TLS (SChannel): no extra crypto library in the binary.
+reqwest = { version = "0.12", default-features = false, features = ["native-tls"] }
+tokio = { version = "1", features = ["fs", "io-util", "rt", "time"] }
+
+[build-dependencies]
+napi-build = "2"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

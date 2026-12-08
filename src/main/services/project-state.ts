@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { LauncherFile, LauncherFileSyncMode, LauncherManifest, ProjectStateResult } from '../../shared/types.js';
-import { sha256File } from './hash.js';
+import { sha256Files } from './hash.js';
 import {
   isForbiddenProjectManifestPath,
   isIgnoredPlayerLocalProjectManifestPath,
@@ -80,6 +80,7 @@ export async function inspectProjectState(
   let changed = 0;
   const managedIndex = await readManagedProjectIndex(rootDir, projectId);
   const previouslyManagedPaths = new Set(managedIndex.files.map((file) => file.path));
+  const toVerify: Array<{ destination: string; sha256: string }> = [];
   for (const { file, path: safePath, syncMode } of projectManifestFiles) {
     const destination = assertInsideDirectory(projectDir, join(projectDir, safePath));
 
@@ -102,14 +103,12 @@ export async function inspectProjectState(
     if (syncMode === 'seed') continue;
 
     const fileStat = await lstat(destination);
-    if (
-      !fileStat.isFile() ||
-      fileStat.size !== file.size ||
-      (await sha256File(destination)) !== file.sha256.toUpperCase()
-    ) {
-      changed += 1;
-    }
+    if (!fileStat.isFile() || fileStat.size !== file.size) changed += 1;
+    else toVerify.push({ destination, sha256: file.sha256.toUpperCase() });
   }
+  // One batch: cache misses go to Rust in a single call and the saved cache is written once.
+  const hashes = await sha256Files(toVerify.map((entry) => entry.destination));
+  changed += toVerify.filter((entry, index) => hashes[index] !== entry.sha256).length;
 
   const requiredManifestPaths = new Set(
     projectManifestFiles.filter((entry) => entry.syncMode === 'required').map((entry) => entry.path)

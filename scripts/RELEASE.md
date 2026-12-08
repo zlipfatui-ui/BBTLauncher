@@ -4,6 +4,8 @@ Finish implementation, run `npm test` and the required UI/updater QA, then commi
 
 Package from a physical checkout with physical `node_modules`. A Windows junction to another checkout can make npm report hoisted dependencies as missing and electron-builder silently omit them; the release builder rejects that layout before cleaning/building. Use a physical checkout on a drive with enough free space for dependencies, unpacked Electron, both installers, and temporary archives.
 
+`npm run build` also compiles the Rust module in `native/` (hashing and downloads), so the build machine needs Rust (rustup, stable `x86_64-pc-windows-msvc`) and the Visual Studio C++ build tools. Without the module the launcher still works, on the slower JavaScript path.
+
 ```powershell
 $releaseCommit = (git rev-parse HEAD).Trim()
 $env:BBT_RELEASE_COMMIT = $releaseCommit
