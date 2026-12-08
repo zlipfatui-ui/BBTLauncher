@@ -37,15 +37,6 @@
   position: relative;
   z-index: 2;
 }
-.entry-page[data-entry-route="main"] .entry-atmosphere {
-  opacity: 0.35;
-}
-.entry-page[data-entry-route="main"] .entry-meteors {
-  opacity: 0.4;
-}
-.entry-meteors {
-  transition: opacity 680ms ease;
-}
 
 /* Predictable press/release on every main-screen control. */
 .launcher :where(button, a),
@@ -153,8 +144,7 @@
 @media (prefers-reduced-motion: reduce) {
   .launcher :where(button, a),
   .drawer :where(button, a),
-  .screenshot-viewer :where(button, a),
-  .entry-meteors {
+  .screenshot-viewer :where(button, a) {
     transition: none;
   }
   .launcher :where(button, a):is(:hover, :active),

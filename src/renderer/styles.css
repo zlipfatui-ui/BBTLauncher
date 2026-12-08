@@ -47,12 +47,6 @@ a {
 .entry-footer-spacer {
   width: 165px;
 }
-.entry-page[data-entry-route="main"] .entry-atmosphere {
-  opacity: 0.35;
-}
-.entry-page[data-entry-route="main"] .entry-meteors {
-  opacity: 0.4;
-}
 .entry-screen[inert],
 .entry-main[inert],
 .embedded-main[inert],
@@ -336,9 +330,6 @@ input.memory-slider {
 @media (max-height: 560px) {
   .entry-wordmark h1 {
     font-size: 66px;
-  }
-  .welcome-family {
-    margin-top: 20px;
   }
   .login-screen {
     padding-top: 56px;

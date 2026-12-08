@@ -95,6 +95,14 @@
 .login-wordmark > span {
   display: block;
 }
+.entry-logo {
+  display: block;
+  width: min(440px, 76vw);
+  height: auto;
+}
+.login-brand .entry-logo {
+  width: min(320px, 70vw);
+}
 .entry-mark {
   position: relative;
   display: block;
@@ -116,15 +124,8 @@
   width: 45px;
   height: 45px;
 }
-.welcome-family {
-  font-family: "Inter Tight", sans-serif;
-  font-size: 28px;
-  font-weight: 400;
-  line-height: 1.3;
-  letter-spacing: 0.28em;
-  padding-left: 0.28em;
-  color: #c7c7c7;
-  margin: 26px 0 18px;
+.welcome-screen .entry-wordmark {
+  margin-bottom: 26px;
 }
 .start-button {
   position: relative;
@@ -748,46 +749,7 @@
     gap: 11px;
   }
 }
-/* A shared sky continues moving while the brand travels between screens. */
-.entry-atmosphere,
-.entry-meteors {
-  position: absolute;
-  inset: 36px 0 0;
-  z-index: -1;
-  pointer-events: none;
-  overflow: hidden;
-}
-.entry-atmosphere {
-  opacity: 0.9;
-}
-.entry-light {
-  position: absolute;
-  width: 1000px;
-  height: 720px;
-  border-radius: 50%;
-  background: radial-gradient(
-    ellipse at center,
-    #ffffff14 0%,
-    #ffffff08 22%,
-    #ffffff02 46%,
-    transparent 68%
-  );
-  animation: entry-light-drift 18s ease-in-out infinite alternate;
-}
-.entry-light-one {
-  left: calc(50% - 770px);
-  top: -290px;
-  transform: rotate(-26deg);
-}
-.entry-light-two {
-  width: 1150px;
-  height: 640px;
-  right: -400px;
-  bottom: -240px;
-  opacity: 0.8;
-  animation-delay: -9s;
-  animation-duration: 22s;
-}
+/* A shared sky of falling stars keeps moving while the brand travels between screens. */
 .entry-shell > #entry-stars {
   overflow: hidden;
 }
@@ -816,53 +778,9 @@
   height: 100%;
   color: #ffffff;
 }
-.entry-meteors > span {
-  position: absolute;
-  top: 10%;
-  left: 68%;
-  width: 170px;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, #ffffff90);
-  transform: rotate(137deg);
-  opacity: 0;
-  animation: entry-meteor 10s linear infinite;
-  animation-delay: -1s;
-}
-.entry-meteors > span::after {
-  content: "";
-  position: absolute;
-  right: -1px;
-  top: -1px;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: #ffffff;
-}
-.entry-meteors > span:nth-child(2) {
-  left: 35%;
-  top: 23%;
-  width: 115px;
-  animation-duration: 14s;
-  animation-delay: -7s;
-}
-.entry-meteors > span:nth-child(3) {
-  left: 88%;
-  top: 49%;
-  width: 145px;
-  animation-duration: 17s;
-  animation-delay: -12s;
-}
-.entry-page[data-entry-route="login"] .entry-atmosphere {
-  opacity: 0.7;
-}
-.entry-atmosphere {
-  transition: opacity 650ms ease;
-}
 .entry-background-paused .entry-particle,
 .entry-background-paused .entry-particle > i,
-.entry-background-paused .entry-light,
-.entry-background-paused .entry-orbit,
-.entry-background-paused .entry-meteors > span {
+.entry-background-paused .entry-orbit {
   animation-play-state: paused;
 }
 @keyframes entry-star-travel {
@@ -878,7 +796,7 @@
   }
   100% {
     opacity: 0;
-    transform: translate3d(var(--travel-x), -135vh, 0) rotate(85deg);
+    transform: translate3d(0, calc(100vh + 20px), 0) rotate(85deg);
   }
 }
 @keyframes entry-star-shimmer {
@@ -891,42 +809,12 @@
     transform: scale(1);
   }
 }
-@keyframes entry-light-drift {
-  from {
-    transform: translate3d(-30px, -15px, 0) rotate(-25deg) scale(0.96);
-  }
-  to {
-    transform: translate3d(115px, 65px, 0) rotate(-10deg) scale(1.12);
-  }
-}
-@keyframes entry-meteor {
-  0%,
-  58% {
-    opacity: 0;
-    transform: translate3d(0, 0, 0) rotate(137deg) scaleX(0.2);
-  }
-  60% {
-    opacity: 0.8;
-    transform: translate3d(-20px, 20px, 0) rotate(137deg) scaleX(0.8);
-  }
-  70% {
-    opacity: 0;
-    transform: translate3d(-340px, 310px, 0) rotate(137deg) scaleX(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(-340px, 310px, 0) rotate(137deg) scaleX(1);
-  }
-}
 @media (max-width: 760px) {
   .entry-main {
     grid-template-rows: auto;
   }
   .entry-particle.is-far:nth-child(2n) {
     display: none;
-  }
-  .entry-light-one {
-    left: -640px;
   }
   .entry-orbit {
     opacity: 0.4;
@@ -941,21 +829,15 @@
 @media (prefers-reduced-motion: reduce) {
   .entry-particle,
   .entry-particle > i,
-  .entry-light,
   .entry-orbit,
-  .entry-meteors > span,
   .login-feedback-icon.is-loading {
     animation: none !important;
   }
   .entry-particle > i {
     opacity: var(--star-bright);
   }
-  .entry-meteors {
-    display: none;
-  }
   .start-button,
-  .start-button svg,
-  .entry-atmosphere {
+  .start-button svg {
     transition: none;
   }
 }
@@ -1030,9 +912,6 @@
   .entry-wordmark h1 {
     font-size: 64px;
   }
-  .welcome-family {
-    font-size: 24px;
-  }
   .login-brand .entry-wordmark {
     margin-inline: auto;
   }
@@ -1054,9 +933,6 @@
   .entry-wordmark h1 {
     font-size: 54px;
   }
-  .welcome-family {
-    font-size: 21px;
-  }
   .login-wordmark {
     font-size: 43px;
   }
@@ -1064,9 +940,6 @@
 @media (max-width: 420px) {
   .entry-wordmark h1 {
     font-size: 47px;
-  }
-  .welcome-family {
-    font-size: 20px;
   }
   .start-button {
     font-size: 19px;

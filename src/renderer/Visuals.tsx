@@ -108,17 +108,16 @@ export function IconDefinitions() {
 }
 const particles = Array.from({ length: 56 }, (_, i) => {
   const spark = i % 3 === 0,
-    time = spark ? 18 + (i % 9) : 30 + (i % 13);
+    time = spark ? 13 + (i % 9) : 20 + (i % 13);
   const size = spark ? 8 + (i % 5) * 2.5 : i % 2 ? 1.5 : 2.2;
   return {
     spark,
     style: {
       left: `${(i * 43.73 + 5) % 100}%`,
-      top: "110%",
+      top: "-20px",
       width: size,
       height: size,
       "--static-top": `${(i * 29.37 + 3) % 100}%`,
-      "--travel-x": spark ? "45px" : "-22px",
       "--travel-time": `${time}s`,
       "--travel-delay": `-${(i * 7.13) % time}s`,
       "--shimmer-time": `${3 + (i % 6)}s`,
@@ -131,10 +130,6 @@ const particles = Array.from({ length: 56 }, (_, i) => {
 export const Starfield = memo(function Starfield() {
   return (
     <>
-      <div className="entry-atmosphere" aria-hidden="true">
-        <div className="entry-light entry-light-one" />
-        <div className="entry-light entry-light-two" />
-      </div>
       <div id="entry-stars" className="stars" aria-hidden="true">
         {particles.map((p, i) => (
           <span
@@ -155,11 +150,6 @@ export const Starfield = memo(function Starfield() {
             </i>
           </span>
         ))}
-      </div>
-      <div className="entry-meteors" aria-hidden="true">
-        <span />
-        <span />
-        <span />
       </div>
     </>
   );

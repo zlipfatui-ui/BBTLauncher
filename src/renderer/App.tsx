@@ -78,6 +78,7 @@ async function prepareArtwork() {
   image.src = resolveRendererAssetUrl("/assets/launcher/sainam-forest.png");
   if (image.decode) await image.decode();
 }
+const logo = resolveRendererAssetUrl("/assets/launcher/bbt-logo.png");
 
 export function App({ api = getLauncherApi() }: { api?: LauncherApi }) {
   const [route, setRoute] = useState<Route>("start");
@@ -200,7 +201,7 @@ export function App({ api = getLauncherApi() }: { api?: LauncherApi }) {
     const brand = next.querySelector<HTMLElement>(".entry-wordmark");
     const nextWasHidden = next.hidden;
     const selector =
-      ".welcome-family,.start-button,.start-switch-account,.welcome-signature,.login-content,.login-brand>p,.entry-back";
+      ".start-button,.start-switch-account,.welcome-signature,.login-content,.login-brand>p,.entry-back";
     next.hidden = false;
     next
       .querySelectorAll<HTMLElement>(".entry-wordmark")
@@ -438,9 +439,16 @@ export function App({ api = getLauncherApi() }: { api?: LauncherApi }) {
           >
             <div className="welcome-content">
               <div className="entry-wordmark">
-                <h1>BEFOREBEDTIME</h1>
+                <h1>
+                  <img
+                    className="entry-logo"
+                    src={logo}
+                    alt="BEFOREBEDTIME"
+                    width={1005}
+                    height={532}
+                  />
+                </h1>
               </div>
-              <p className="welcome-family">FAMILY</p>
               <button
                 className="start-button"
                 onClick={() => void begin()}
@@ -479,7 +487,13 @@ export function App({ api = getLauncherApi() }: { api?: LauncherApi }) {
             <div className="login-layout">
               <div className="login-brand">
                 <div className="entry-wordmark">
-                  <div className="login-wordmark">BEFOREBEDTIME</div>
+                  <img
+                    className="entry-logo"
+                    src={logo}
+                    alt="BEFOREBEDTIME"
+                    width={1005}
+                    height={532}
+                  />
                 </div>
                 <p>
                   โลกอีกใบ กำลังรออยู่<span>แล้วเจอกันก่อนเข้านอน</span>

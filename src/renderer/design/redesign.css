@@ -26,14 +26,6 @@ body,
 .entry-page .entry-shell {
   background: var(--ink);
 }
-.entry-page .entry-light {
-  background: radial-gradient(
-    ellipse at center,
-    #ffffff10 0%,
-    #ffffff04 34%,
-    transparent 68%
-  );
-}
 ::selection {
   background: var(--paper);
   color: var(--ink);
@@ -125,10 +117,6 @@ body,
    ============================================================ */
 .entry-page .entry-wordmark h1 {
   text-shadow: 0 0 50px #ffffff2e;
-}
-.entry-page .welcome-family {
-  color: var(--paper);
-  letter-spacing: 0.5em;
 }
 /* Start: just the words and an underline that stretches on hover. */
 .entry-page .start-button {
@@ -1426,7 +1414,7 @@ body,
   filter: none;
 }
 /* 2. On the main screen the artwork covers the sky completely: stop drawing it. */
-.entry-page[data-entry-route="main"] :is(#entry-stars, .entry-meteors, .entry-atmosphere) {
+.entry-page[data-entry-route="main"] #entry-stars {
   display: none;
 }
 /* 3. Live blur over moving stars is re-computed every frame; use solid fills on entry screens. */
