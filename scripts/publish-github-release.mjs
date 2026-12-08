@@ -9,9 +9,9 @@ const repository = '/repos/zlipfatui-ui/BBTLauncher';
 export function releaseNotes(version) {
   return `BeforeBedtime Launcher ${version}
 
-- New BeforeBedtime logo on the start and login screens; stars drift down from the top and the background glow is gone.
-- Opening the launcher no longer re-reads every game file: verified files are remembered, so the check takes a moment instead of seconds.
-- Faster installs and updates: game files download six at a time through a new native module that uses about half the memory and CPU.`;
+- New look on every page: full-screen world art, a floating glass menu on the left and a glass launch panel in the bottom-right corner.
+- Worlds, world info, mods, screenshots, shop, settings and account open as pages inside the launcher with smooth fades. Press Esc to go back home.
+- Light on the CPU: only cheap animations run, the twinkling stars pause when they cannot be seen, and the falling-star sky is off on the main screen.`;
 }
 
 export async function publishRelease({ version, commit, assets, token, fetchImpl = fetch, log = console.log }) {
