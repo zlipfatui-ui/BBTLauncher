@@ -1,10 +1,11 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { syncProject } from './sync';
+import { clearHashCache, flushHashCache, useHashCacheFile } from './hash';
 import type { LauncherManifest } from '../../shared/types';
 
 function sha256(input: string): string {
@@ -156,6 +157,25 @@ describe('project sync downloads', () => {
       })).rejects.toThrow(/404/);
       expect(calls).toBe(1);
     } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  it('remembers downloaded files so the next check does not re-read them', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'bbt-remember-'));
+    const cache = join(root, 'file-hashes.json');
+    try {
+      useHashCacheFile(cache);
+      await syncProject({
+        rootDir: root, projectId: 'northvale', manifest: makeManifest('northvale mod bytes'),
+        baseUrl: 'https://bbt.example', fetchImpl: async () => new Response('northvale mod bytes')
+      });
+      await flushHashCache();
+      const file = join(root, 'projects', 'northvale', 'mods', 'test.jar');
+      const saved = JSON.parse(await readFile(cache, 'utf8')).files[file];
+      expect(saved).toMatchObject({ sha256: sha256('northvale mod bytes'), mtimeMs: (await stat(file)).mtimeMs });
+    } finally {
+      clearHashCache();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('abandons a download that stalls instead of hanging forever', async () => {

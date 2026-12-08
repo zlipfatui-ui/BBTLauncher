@@ -13,7 +13,8 @@
     "clean:release": "node scripts/clean-release.mjs",
     "dev": "vite --host 127.0.0.1",
     "dev:electron": "npm run build:electron && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .",
-    "build": "tsc -p tsconfig.electron.json && vite build",
+    "build": "npm run build:native && tsc -p tsconfig.electron.json && vite build",
+    "build:native": "cd native && cargo build --release && node -e \"require('node:fs').copyFileSync('target/release/bbt_native.dll', 'bbt_native.node')\"",
     "build:electron": "tsc -p tsconfig.electron.json",
     "release:win": "node scripts/release-win.mjs",
     "publish:win": "node scripts/publish-github-release.mjs",
@@ -63,6 +64,7 @@
       "!dist-electron/**/*.test.*",
       "!scripts{,/**/*}",
       "!release{,/**/*}",
+      "native/bbt_native.node",
       "package.json"
     ],
     "extraResources": [
@@ -72,6 +74,9 @@
       }
     ],
     "asar": true,
+    "asarUnpack": [
+      "native/bbt_native.node"
+    ],
     "publish": [
       {
         "provider": "github",
