@@ -47,7 +47,7 @@ body,
 }
 
 /* ---------- Motion on everything pressable ---------- */
-.entry-page :is(button, a, [role="button"]) {
+.entry-page :is(button, a, [role="button"]):not(:where(.a-main *, .a-titlebar *)) {
   transition:
     transform var(--t) var(--soft),
     background-color var(--t) var(--soft),
@@ -56,7 +56,7 @@ body,
     box-shadow 500ms var(--soft),
     opacity var(--t) ease !important;
 }
-.entry-page :is(button, a, [role="button"]):active:not(:disabled) {
+.entry-page :is(button, a, [role="button"]):not(:where(.a-main *, .a-titlebar *)):active:not(:disabled) {
   transform: scale(0.96) !important;
   transition-duration: 100ms !important;
 }

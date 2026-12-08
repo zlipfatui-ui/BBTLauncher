@@ -7,11 +7,10 @@ import {
 } from "./launcherApi";
 import { resolveRendererAssetUrl } from "./assets";
 import { Icon, IconDefinitions, Starfield } from "./Visuals";
-import { move, resetMotion } from "./motion";
+import { move, resetMotion, rise } from "./motion";
 import { MainView } from "./MainView";
 import { DevScenarios } from "./DevScenarios";
 import { operationError } from "./operation-error";
-import { version } from "../../package.json";
 import "./styles.css";
 
 const MANIFEST_POLL_MS = 120_000;
@@ -201,7 +200,10 @@ export function App({ api = getLauncherApi() }: { api?: LauncherApi }) {
     const brand = next.querySelector<HTMLElement>(".entry-wordmark");
     const nextWasHidden = next.hidden;
     const selector =
-      ".start-button,.start-switch-account,.welcome-signature,.login-content,.login-brand>p,.entry-back";
+      ".a-start-tagline,.start-button,.start-switch-account,.login-content,.entry-back";
+    // The falling stars sit under the opaque main artwork: stop them there so they cost nothing.
+    const sky = document.getElementById("entry-stars");
+    if (sky) sky.hidden = false;
     next.hidden = false;
     next
       .querySelectorAll<HTMLElement>(".entry-wordmark")
@@ -211,35 +213,34 @@ export function App({ api = getLauncherApi() }: { api?: LauncherApi }) {
         if (motionRevision.current !== rev) return;
         for (const key of ["start", "login", "main"] as Route[])
           if (key !== route) refs[key].hidden = true;
+        if (sky) sky.hidden = route === "main";
       });
     if (route === "main") {
       void move(entry.current!, { opacity: 0 }, 220);
       void move(footer.current!, { opacity: 0 }, 220);
-      void move(
-        next,
-        { opacity: 1, transform: "none" },
-        320,
-        nextWasHidden ? { opacity: 0 } : undefined,
+      // Glass loses its blur inside a fading parent, so each piece animates on its own.
+      resetMotion(next);
+      const pieces = [".a-rail", ".a-hero .a-in", ".a-corner > *"].flatMap((part) =>
+        Array.from(next.querySelectorAll<HTMLElement>(part)),
       );
-      finish([
-        move(
-          next.querySelector(".sidebar")!,
-          { opacity: 1, transform: "none" },
-          680,
-          nextWasHidden
-            ? { opacity: 0, transform: "translateX(-18px)" }
-            : undefined,
-        ),
-        move(
-          next.querySelector(".workspace")!,
-          { opacity: 1, transform: "none" },
-          680,
-          nextWasHidden
-            ? { opacity: 0, transform: "translateY(16px)" }
-            : undefined,
-          nextWasHidden ? 70 : 0,
-        ),
-      ]);
+      finish(
+        nextWasHidden
+          ? [
+              rise(next.querySelector(".a-bg"), { opacity: 0 }, 560, 0),
+              ...pieces.map((piece, i) =>
+                rise(
+                  piece,
+                  {
+                    opacity: 0,
+                    transform: i ? "translateY(14px)" : "translateX(-16px)",
+                  },
+                  640,
+                  140 + i * 45,
+                ),
+              ),
+            ]
+          : [],
+      );
     } else if (prev === "main") {
       next.querySelectorAll<HTMLElement>(selector).forEach(resetMotion);
       if (brand) resetMotion(brand);
@@ -395,33 +396,44 @@ export function App({ api = getLauncherApi() }: { api?: LauncherApi }) {
       <IconDefinitions />
       <div className="entry-shell">
         <Starfield />
-        <header className="titlebar">
-          <span>
-            BEFOREBEDTIME <span className="titlebar-divider">/</span> LAUNCHER
+        <header className="titlebar a-titlebar">
+          <span className="a-tb-brand" aria-hidden={route !== "main"}>
+            <img src={logo} alt="" draggable={false} />
+            <span>BeforeBedtime Launcher</span>
           </span>
-          <div className="window-controls" aria-label="Window controls">
+          <span className="a-tb-space" />
+          <div className="window-controls a-caps" aria-label="Window controls">
             <button
+              className="a-cap a-cap-star"
+              aria-label="ดาวเคลื่อนไหว"
+              aria-pressed={settings.starMotion}
+              title={settings.starMotion ? "หยุดดาว" : "เปิดดาว"}
+              onClick={() => void toggleStars()}
+            >
+              <Icon name="a-sparkle" />
+            </button>
+            <button
+              className="a-cap"
               aria-label="Minimize"
               onClick={() => void api.window?.minimize()}
             >
-              <svg viewBox="0 0 16 16">
-                <path d="M4 8h8" />
-              </svg>
+              <Icon name="a-cap-min" />
             </button>
             <button
+              className="a-cap"
               aria-label={maximized ? "Restore" : "Maximize"}
               onClick={() =>
                 void api.window?.toggleMaximize().then(setMaximized)
               }
             >
-              <svg viewBox="0 0 16 16">
-                <rect x="4" y="4" width="8" height="8" />
-              </svg>
+              <Icon name={maximized ? "a-cap-restore" : "a-cap-max"} />
             </button>
-            <button aria-label="Close" onClick={() => void api.window?.close()}>
-              <svg viewBox="0 0 16 16">
-                <path d="m4 4 8 8m-8 0 8-8" />
-              </svg>
+            <button
+              className="a-cap a-capx"
+              aria-label="Close"
+              onClick={() => void api.window?.close()}
+            >
+              <Icon name="a-cap-close" />
             </button>
           </div>
         </header>
@@ -449,6 +461,7 @@ export function App({ api = getLauncherApi() }: { api?: LauncherApi }) {
                   />
                 </h1>
               </div>
+              <p className="a-start-tagline">อีกหนึ่งเรื่องราว ก่อนถึงเวลาเข้านอน</p>
               <button
                 className="start-button"
                 onClick={() => void begin()}
@@ -456,20 +469,16 @@ export function App({ api = getLauncherApi() }: { api?: LauncherApi }) {
               >
                 <span>{waiting ? "กำลังเตรียม…" : "Click to start"}</span>
               </button>
-              {profile && (
-                <button
-                  className="start-switch-account"
-                  onClick={() => void navigate("login")}
-                >
-                  เข้าสู่ระบบด้วยบัญชีอื่น
-                </button>
-              )}
             </div>
-            <div className="welcome-signature" aria-hidden="true">
-              <span />
-              <Icon name="star" />
-              <span />
-            </div>
+            {profile && (
+              <button
+                className="start-switch-account"
+                onClick={() => void navigate("login")}
+              >
+                <Icon name="microsoft" />
+                เข้าสู่ระบบด้วยบัญชีอื่น
+              </button>
+            )}
           </section>
           <section
             className="entry-screen login-screen"
@@ -495,11 +504,12 @@ export function App({ api = getLauncherApi() }: { api?: LauncherApi }) {
                     height={532}
                   />
                 </div>
-                <p>
-                  โลกอีกใบ กำลังรออยู่<span>แล้วเจอกันก่อนเข้านอน</span>
-                </p>
               </div>
-              <div className="login-content">
+              <div className="login-content a-glass-dark">
+                <p className="a-login-eyebrow">
+                  <Icon name="a-sparkle" />
+                  โลกอีกใบ กำลังรออยู่ · แล้วเจอกันก่อนเข้านอน
+                </p>
                 <h1>เข้ามาเล่นด้วยกัน</h1>
                 <p className="login-description">
                   เข้าสู่ระบบด้วยบัญชี Microsoft
@@ -592,23 +602,11 @@ export function App({ api = getLauncherApi() }: { api?: LauncherApi }) {
           inert={route === "main"}
           aria-hidden={route === "main"}
         >
-          <div className="entry-footer-meta">
-            <span className="entry-version">Launcher {version}</span>
-            <button
-              className="entry-motion-toggle"
-              onClick={() => void toggleStars()}
-              aria-pressed={settings.starMotion}
-            >
-              <Icon name="star" />
-              <span>{settings.starMotion ? "หยุดดาว" : "เปิดดาว"}</span>
-            </button>
-          </div>
           <Socials api={api} className="entry-socials" />
-          <span className="entry-footer-spacer" />
         </footer>
         <div
           ref={main}
-          className="launcher embedded-main"
+          className="a-main embedded-main"
           inert={route !== "main"}
           aria-hidden={route !== "main"}
         >
@@ -620,7 +618,7 @@ export function App({ api = getLauncherApi() }: { api?: LauncherApi }) {
             setSettings={setSettings}
             manifest={manifest}
             onLogout={logout}
-            onToggleStars={toggleStars}
+            onSwitchAccount={() => void navigate("login")}
           />
         </div>
         {import.meta.env.DEV && !window.bbtLauncher && <DevScenarios />}

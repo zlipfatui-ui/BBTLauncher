@@ -76,7 +76,7 @@ describe("0.3.8 production navigation", () => {
         );
       });
       expect(
-        screen.getByRole("dialog", { name: "ตั้งค่า Launcher" }),
+        screen.getByRole("region", { name: "ตั้งค่า Launcher" }),
       ).toBeVisible();
       expect(animate).not.toHaveBeenCalled();
     } finally {
@@ -103,6 +103,7 @@ describe("0.3.8 production navigation", () => {
     const sky = container.querySelector("#entry-stars");
     expect(sky?.children.length).toBe(56);
     fireEvent.click(screen.getByRole("button", { name: "Click to start" }));
+    fireEvent.click(await screen.findByRole("button", { name: "โลกทั้งหมด" }));
     expect(
       await screen.findByRole("button", { name: /Northvale.*ยังไม่เปิด/ }),
     ).toBeDisabled();
@@ -118,13 +119,13 @@ describe("0.3.8 production navigation", () => {
       await screen.findByRole("button", { name: "ตั้งค่า Launcher" }),
     );
     expect(
-      await screen.findByRole("dialog", { name: "ตั้งค่า Launcher" }),
+      await screen.findByRole("region", { name: "ตั้งค่า Launcher" }),
     ).toBeVisible();
     expect(api.window?.setContentDrawerOpen).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "ปิดแผง" }));
+    fireEvent.click(screen.getByRole("button", { name: "หน้าหลัก" }));
     await waitFor(() =>
       expect(
-        screen.queryByRole("dialog", { name: "ตั้งค่า Launcher" }),
+        screen.queryByRole("region", { name: "ตั้งค่า Launcher" }),
       ).not.toBeInTheDocument(),
     );
   });

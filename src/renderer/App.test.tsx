@@ -160,10 +160,9 @@ async function login(api = makeApi(false)) {
   return { api, ...result };
 }
 async function closePanel() {
-  fireEvent.click(screen.getByRole("button", { name: "ปิดแผง" }));
-  await waitFor(() =>
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "หน้าหลัก" }));
+  // The page fades out for a moment before it unmounts.
+  await waitFor(() => expect(document.querySelector(".a-page")).toBeNull());
 }
 
 describe("production routes and authentication", () => {
@@ -297,7 +296,8 @@ describe("production routes and authentication", () => {
       fireEvent.click(screen.getByRole("button", { name: "Maximize" }));
     });
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(screen.getByRole("link", { name: "YouTube" }));
+    fireEvent.click(screen.getByRole("button", { name: "รู้จักโลกใบนี้" }));
+    fireEvent.click(await screen.findByRole("link", { name: "YouTube" }));
     expect(api.window?.minimize).toHaveBeenCalledOnce();
     expect(api.window?.toggleMaximize).toHaveBeenCalledOnce();
     expect(api.window?.close).toHaveBeenCalledOnce();

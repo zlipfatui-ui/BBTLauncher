@@ -28,28 +28,37 @@ export function LogReportSection({ api, projectId }: { api: LauncherApi; project
   }
 
   return (
-    <section className="setting-section">
-      <h3 className="section-title">แจ้งปัญหา</h3>
-      <label className="field-label" htmlFor="log-note">
-        เล่าอาการสั้น ๆ (ไม่ใส่ก็ได้)
-      </label>
+    <section className="a-card a-glass-dark a-report" aria-labelledby="set-report">
+      <div className="a-card-head">
+        <h2 id="set-report">
+          <Icon name="a-flag" />
+          แจ้งปัญหา
+        </h2>
+      </div>
+      <p className="a-help" role="status" data-kind={status?.kind}>
+        {status?.text ??
+          "ส่ง latest.log, crash report และข้อมูลเครื่องให้แอดมินดู ระบบลบ token และชื่อผู้ใช้ Windows ออกก่อนส่ง"}
+      </p>
       <textarea
         id="log-note"
-        className="select-field log-note"
-        rows={3}
+        className="a-field a-note"
+        aria-label="รายละเอียดปัญหา"
         maxLength={maxNoteLength}
         value={note}
         placeholder="เช่น เกมเด้งตอนเข้าโลก"
         onChange={(event) => setNote(event.target.value)}
       />
-      <button className="panel-button" disabled={sending} aria-busy={sending} onClick={() => void send()}>
-        <Icon name="check" />
-        {sending ? "กำลังส่ง…" : "ส่ง Logs ให้ Admin"}
-      </button>
-      <p className="field-help" role="status">
-        {status?.text ??
-          "ส่ง latest.log, crash report และข้อมูลเครื่องให้แอดมินดู ระบบลบ token และชื่อผู้ใช้ Windows ออกก่อนส่ง"}
-      </p>
+      <div className="a-card-foot">
+        <button
+          className="a-glass a-btn a-small"
+          disabled={sending}
+          aria-busy={sending}
+          onClick={() => void send()}
+        >
+          <Icon name="a-upload" />
+          {sending ? "กำลังส่ง…" : "ส่ง Logs ให้ Admin"}
+        </button>
+      </div>
     </section>
   );
 }

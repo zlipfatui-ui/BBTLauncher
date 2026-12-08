@@ -3,6 +3,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type DragEvent,
 } from "react";
 import type {
@@ -12,16 +13,17 @@ import type {
   ProjectContentKind,
 } from "../shared/types";
 import type { LauncherApi } from "./launcherApi";
-import "./project-content-drawer.css";
+import { Icon, PageHead } from "./Visuals";
 
 const contentKinds: Array<{
   kind: ProjectContentKind;
   label: string;
   accept: string;
+  icon: string;
 }> = [
-  { kind: "mods", label: "MODS", accept: ".jar" },
-  { kind: "resourcepacks", label: "RESOURCE PACKS", accept: ".zip" },
-  { kind: "shaderpacks", label: "SHADERS", accept: ".zip" },
+  { kind: "mods", label: "MODS", accept: ".jar", icon: "a-cube" },
+  { kind: "resourcepacks", label: "RESOURCE PACKS", accept: ".zip", icon: "a-image" },
+  { kind: "shaderpacks", label: "SHADERS", accept: ".zip", icon: "a-sparkle" },
 ];
 
 const emptyEntries: Record<ProjectContentKind, ProjectContentEntry[]> = {
@@ -64,16 +66,16 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
 }
 
+// Thai short date on the Gregorian calendar, as the design shows it: 5 มิ.ย. 2026.
+const modifiedFormat = new Intl.DateTimeFormat("th-TH-u-ca-gregory", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
 function formatModified(value: string): string {
   const date = new Date(value);
-  if (Number.isNaN(date.valueOf())) return "Unknown date";
-  return new Intl.DateTimeFormat(undefined, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
+  if (Number.isNaN(date.valueOf())) return "ไม่ทราบวันที่";
+  return modifiedFormat.format(date);
 }
 
 function resultNotice(result: ProjectContentImportResult): string {
@@ -248,179 +250,169 @@ export function ProjectContentDrawer({
 
   return (
     <>
-      <aside
-        className={`content-drawer ${open ? "open" : ""} ${layout}`}
-        aria-label={`${projectTitle} content library`}
-        aria-hidden={!open}
-      >
-        <div
-          className="content-drawer-tabs"
-          role="tablist"
-          aria-label="Content type"
-        >
-          {contentKinds.map((item) => (
-            <button
-              key={item.kind}
-              className={item.kind === activeKind ? "active" : ""}
-              type="button"
-              role="tab"
-              aria-selected={item.kind === activeKind}
-              onClick={() => {
-                setActiveKind(item.kind);
-                setDragging(false);
-                setNotice("");
-              }}
-            >
-              <span>{item.label}</span>
-              <small>
-                {loading[item.kind] ? "…" : entries[item.kind].length}
-              </small>
-            </button>
-          ))}
-        </div>
-
-        <label className="search-field">
-          <span className="sr-only">ค้นหาคอนเทนต์</span>
-          <input
-            aria-label="ค้นหาคอนเทนต์"
-            placeholder="ค้นหารายการ…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-        <div
-          className={`content-drop-zone ${dragging ? "dragging" : ""}`}
-          onDragEnter={(event) => {
-            event.preventDefault();
-            setDragging(true);
-          }}
-          onDragOver={(event) => {
-            event.preventDefault();
-            event.dataTransfer.dropEffect = "copy";
-          }}
-          onDragLeave={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node))
-              setDragging(false);
-          }}
-          onDrop={handleDrop}
-        >
-          <span className="content-drop-icon" aria-hidden="true">
-            ↓
-          </span>
-          <strong>Drop {activeConfig.accept} files here</strong>
-          <small>Multiple files are supported</small>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={working}
-          >
-            Add Files
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept={activeConfig.accept}
-            multiple
-            tabIndex={-1}
-            onChange={(event) => {
-              void importFiles(Array.from(event.target.files ?? []));
-              event.target.value = "";
-            }}
-          />
-        </div>
-
-        <div className="content-list-heading">
-          <span>Installed</span>
-          <span>
-            {activeEntries.length}{" "}
-            {activeEntries.length === 1 ? "file" : "files"}
-          </span>
-        </div>
-
-        <div className="content-entry-list" role="tabpanel" key={activeKind}>
-          {loading[activeKind] ? (
-            <div className="content-state">Loading files…</div>
-          ) : null}
-          {!loading[activeKind] && activeError ? (
-            <div className="content-state error">
-              <span>{activeError}</span>
-              <button type="button" onClick={() => void loadKind(activeKind)}>
-                Retry
+      <PageHead eyebrow={`${projectTitle} · ไฟล์ในโปรเจกต์`} title="คอนเทนต์และม็อด">
+        <button type="button" className="a-glass a-btn a-head-btn" onClick={() => void openFolder()}>
+          <Icon name="a-folder" />
+          Open Folder
+        </button>
+      </PageHead>
+      <div className="a-content" aria-label={`${projectTitle} content library`}>
+        <div className="a-content-side">
+          <div className="a-tabs a-glass a-rise" style={{ "--i": 1 } as CSSProperties} role="tablist" aria-label="ประเภทคอนเทนต์">
+            {contentKinds.map((item) => (
+              <button
+                key={item.kind}
+                className="a-tab"
+                type="button"
+                role="tab"
+                aria-selected={item.kind === activeKind}
+                onClick={() => {
+                  setActiveKind(item.kind);
+                  setDragging(false);
+                  setNotice("");
+                }}
+              >
+                <Icon name={item.icon} />
+                <span className="a-tab-label">{item.label}</span>
+                <span className="a-tab-count">
+                  {loading[item.kind] ? "…" : entries[item.kind].length}
+                </span>
               </button>
-            </div>
-          ) : null}
-          {!loading[activeKind] &&
-          !activeError &&
-          activeEntries.length === 0 ? (
-            <div className="content-state empty">
-              <strong>No {activeConfig.label.toLowerCase()} added</strong>
-              <span>Drop files above or choose Add Files.</span>
-            </div>
-          ) : null}
-          {!loading[activeKind] && !activeError
-            ? activeEntries.map((entry) => (
-                <article
-                  className={`content-entry ${entry.enabled ? "enabled" : "disabled"}`}
-                  key={entry.relativePath}
-                >
-                  <span className="content-entry-file" aria-hidden="true">
-                    {entry.source === "managed"
-                      ? "◆"
-                      : entry.kind === "mods"
-                        ? "JAR"
-                        : "ZIP"}
-                  </span>
-                  <span className="content-entry-copy">
-                    <strong title={entry.name}>{entry.name}</strong>
-                    <small>
-                      {formatBytes(entry.size)} ·{" "}
-                      {formatModified(entry.modifiedAt)}
-                    </small>
-                  </span>
-                  <span className="content-entry-actions">
-                    <span className="content-toggle-wrap">
-                      <button
-                        className={`content-toggle ${entry.enabled ? "active" : ""}`}
-                        type="button"
-                        role="switch"
-                        aria-checked={entry.enabled}
-                        aria-label={`${entry.enabled ? "Disable" : "Enable"} ${entry.name}`}
-                        title={entry.enabled ? "Disable file" : "Enable file"}
-                        onClick={() => void toggleEntry(entry)}
-                        disabled={working}
-                      >
-                        <span aria-hidden="true" />
-                      </button>
+            ))}
+          </div>
+          <div
+            className={`content-drop-zone a-drop a-rise${dragging ? " dragging" : ""}`}
+            style={{ "--i": 2 } as CSSProperties}
+            onDragEnter={(event) => {
+              event.preventDefault();
+              setDragging(true);
+            }}
+            onDragOver={(event) => {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "copy";
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node))
+                setDragging(false);
+            }}
+            onDrop={handleDrop}
+          >
+            <span className="a-drop-icon a-glass" aria-hidden="true">
+              <Icon name="a-upload" />
+            </span>
+            <strong>Drop {activeConfig.accept} files here</strong>
+            <small>Multiple files are supported</small>
+            <button
+              type="button"
+              className="a-ghost a-drop-add"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={working}
+            >
+              Add Files
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={activeConfig.accept}
+              multiple
+              tabIndex={-1}
+              onChange={(event) => {
+                void importFiles(Array.from(event.target.files ?? []));
+                event.target.value = "";
+              }}
+            />
+          </div>
+        </div>
+        <section
+          className="a-content-list a-glass-dark a-rise"
+          style={{ "--i": 3 } as CSSProperties}
+          aria-label={`${activeConfig.label} ที่ติดตั้ง`}
+        >
+          <div className="a-list-head">
+            <label className="a-field a-search">
+              <Icon name="search" />
+              <input
+                aria-label="ค้นหาคอนเทนต์"
+                placeholder="ค้นหารายการ…"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </label>
+            <span className="a-flex" />
+            <span className="a-count">
+              Installed · {activeEntries.length}{" "}
+              {activeEntries.length === 1 ? "file" : "files"}
+            </span>
+          </div>
+          <div className="content-entry-list a-list" role="tabpanel" key={activeKind}>
+            {loading[activeKind] ? <div className="a-list-state">Loading files…</div> : null}
+            {!loading[activeKind] && activeError ? (
+              <div className="a-list-state is-error">
+                <span>{activeError}</span>
+                <button type="button" className="a-glass a-btn a-small" onClick={() => void loadKind(activeKind)}>
+                  Retry
+                </button>
+              </div>
+            ) : null}
+            {!loading[activeKind] && !activeError && activeEntries.length === 0 ? (
+              <div className="a-list-state">
+                <strong>No {activeConfig.label.toLowerCase()} added</strong>
+                <span>Drop files on the left or choose Add Files.</span>
+              </div>
+            ) : null}
+            {!loading[activeKind] && !activeError
+              ? activeEntries.map((entry) => (
+                  <article
+                    className={`a-entry${entry.enabled ? "" : " is-off"}`}
+                    key={entry.relativePath}
+                  >
+                    <span
+                      className="a-entry-icon"
+                      title={entry.source === "managed" ? "ไฟล์จาก Modpack" : "ไฟล์ที่เพิ่มเอง"}
+                    >
+                      <Icon name={entry.source === "managed" ? "a-cube" : "a-file"} />
+                    </span>
+                    <span className="a-entry-copy">
+                      <strong title={entry.name}>{entry.name}</strong>
+                      <small>
+                        {formatBytes(entry.size)} · {formatModified(entry.modifiedAt)}
+                      </small>
                     </span>
                     {entry.canDelete ? (
                       <button
-                        className="content-delete"
+                        className="a-entry-delete"
                         type="button"
                         onClick={() => setDeleteEntry(entry)}
                         aria-label={`Move ${entry.name} to Recycle Bin`}
                         title="Move to Recycle Bin"
                         disabled={working}
                       >
-                        ×
+                        <Icon name="close" />
                       </button>
                     ) : null}
-                  </span>
-                </article>
-              ))
-            : null}
-        </div>
-
-        <div className="content-drawer-footer">
+                    <button
+                      className={`a-toggle${entry.enabled ? " is-on" : ""}`}
+                      type="button"
+                      role="switch"
+                      aria-checked={entry.enabled}
+                      aria-label={`${entry.enabled ? "Disable" : "Enable"} ${entry.name}`}
+                      title={entry.enabled ? "Disable file" : "Enable file"}
+                      onClick={() => void toggleEntry(entry)}
+                      disabled={working}
+                    >
+                      <span aria-hidden="true" />
+                    </button>
+                  </article>
+                ))
+              : null}
+          </div>
           {notice ? (
-            <div className="content-notice" role="status">
+            <div className="a-content-notice" role="status">
               {notice}
             </div>
           ) : null}
-          <button type="button" onClick={() => void openFolder()}>
-            <span aria-hidden="true">□</span> Open Folder
-          </button>
-        </div>
-      </aside>
+        </section>
+      </div>
 
       {conflict ? (
         <div className="content-modal-backdrop" role="presentation">

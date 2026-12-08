@@ -2,7 +2,8 @@ import { useEffect, useState, type CSSProperties } from "react";
 import type { LauncherSettings, SystemMemoryInfo } from "../shared/types";
 import { getMemoryRange } from "../shared/memory";
 import type { LauncherApi } from "./launcherApi";
-import { Icon } from "./Visuals";
+import { Icon, PageHead } from "./Visuals";
+import { version } from "../../package.json";
 import { operationError } from "./operation-error";
 import { LogReportSection } from "./LogReportSection";
 
@@ -106,186 +107,219 @@ export function SettingsView({
   }
   return (
     <>
-      <section className="setting-section">
-        <div className="directory-heading">
-          <h3 className="section-title">ที่เก็บเกมและ Modpack</h3>
-          <button
-            className="directory-change"
-            onClick={() => setEditingPath(!editingPath)}
-            aria-expanded={editingPath}
-          >
-            <Icon name="folder" />
-            เปลี่ยน Path
-          </button>
-        </div>
-        <code className="directory-path">{draft.appDirectory}</code>
-        <p className="field-help">โฟลเดอร์สำหรับ Modpack, โลก และ Java</p>
-        <div
-          className={`expand-region ${editingPath ? "expanded" : ""}`}
-          inert={!editingPath}
-          aria-hidden={!editingPath}
+      <PageHead eyebrow={`Launcher ${version}`} title="ตั้งค่า Launcher">
+        {notice && (
+          <p className="a-save-note" role="status">
+            {notice}
+          </p>
+        )}
+        <button
+          className="a-white a-save"
+          disabled={saving || !draft.appDirectory || !memory}
+          onClick={() => void save()}
         >
-          <div>
+          <Icon name="check" />
+          {saving ? "กำลังบันทึก…" : "บันทึกการตั้งค่า"}
+        </button>
+      </PageHead>
+      <div className="a-settings">
+        <div className="a-settings-col">
+          <section className="a-card a-glass-dark" aria-labelledby="set-dir">
+            <div className="a-card-head">
+              <h2 id="set-dir">
+                <Icon name="a-folder" />
+                ที่เก็บเกมและ Modpack
+              </h2>
+              <button
+                className="a-glass a-btn a-small"
+                onClick={() => setEditingPath(!editingPath)}
+                aria-expanded={editingPath}
+              >
+                <Icon name="a-folder" />
+                เปลี่ยน Path
+              </button>
+            </div>
+            <code className="a-path">{draft.appDirectory}</code>
+            <p className="a-help">โฟลเดอร์สำหรับ Modpack, โลก และ Java</p>
             <div
-              className="directory-editor"
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.stopPropagation();
-                  setEditingPath(false);
-                }
-              }}
+              className={`expand-region ${editingPath ? "expanded" : ""}`}
+              inert={!editingPath}
+              aria-hidden={!editingPath}
             >
-              <label className="field-label" htmlFor="directory-path">
-                Path ใหม่
-              </label>
-              <input
-                id="directory-path"
-                className="select-field directory-input"
-                value={draft.appDirectory}
-                onChange={(event) =>
-                  setDraft({ ...draft, appDirectory: event.target.value })
-                }
-                spellCheck={false}
-              />
-              <p className="field-help">
-                เมื่อบันทึก จะคัดลอกข้อมูลเกมไปที่ใหม่ โดยเก็บต้นฉบับไว้
-              </p>
-              <div className="directory-actions">
-                <button onClick={() => setEditingPath(false)}>ยกเลิก</button>
-                <button
-                  className="directory-apply"
-                  onClick={() => void browse()}
+              <div>
+                <div
+                  className="a-dir-editor"
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      event.stopPropagation();
+                      setEditingPath(false);
+                    }
+                  }}
                 >
-                  <Icon name="folder" />
-                  เลือกโฟลเดอร์
-                </button>
+                  <label className="a-label" htmlFor="directory-path">
+                    Path ใหม่
+                  </label>
+                  <input
+                    id="directory-path"
+                    className="a-field"
+                    value={draft.appDirectory}
+                    onChange={(event) =>
+                      setDraft({ ...draft, appDirectory: event.target.value })
+                    }
+                    spellCheck={false}
+                  />
+                  <p className="a-help">
+                    เมื่อบันทึก จะคัดลอกข้อมูลเกมไปที่ใหม่ โดยเก็บต้นฉบับไว้
+                  </p>
+                  <div className="a-dir-actions">
+                    <button className="a-ghost" onClick={() => setEditingPath(false)}>
+                      ยกเลิก
+                    </button>
+                    <button className="a-glass a-btn a-small" onClick={() => void browse()}>
+                      <Icon name="a-folder" />
+                      เลือกโฟลเดอร์
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
+          </section>
+          <section className="a-card a-glass-dark" aria-labelledby="set-perf">
+            <div className="a-card-head">
+              <h2 id="set-perf">
+                <Icon name="a-gauge" />
+                ประสิทธิภาพเกม
+              </h2>
+            </div>
+            <div className="a-mem-row">
+              <label htmlFor="memory">หน่วยความจำ (RAM)</label>
+              <output htmlFor="memory">{draft.memoryMb} MB</output>
+            </div>
+            <input
+              id="memory"
+              className="a-range"
+              type="range"
+              min={range?.minMb ?? 0}
+              max={range?.maxMb ?? 0}
+              step={nativeStep}
+              disabled={!range}
+              value={draft.memoryMb}
+              style={
+                {
+                  "--memory-fill": range
+                    ? `${((draft.memoryMb - range.minMb) / Math.max(1, range.maxMb - range.minMb)) * 100}%`
+                    : "0%",
+                } as CSSProperties
+              }
+              aria-valuetext={`${draft.memoryMb} MB`}
+              aria-describedby="memory-help"
+              onChange={(event) => chooseMemory(Number(event.target.value))}
+              onKeyDown={(event) => {
+                if (!range) return;
+                const direction =
+                  event.key === "ArrowRight" || event.key === "ArrowUp"
+                    ? 1
+                    : event.key === "ArrowLeft" || event.key === "ArrowDown"
+                      ? -1
+                      : 0;
+                if (event.key === "Home" || event.key === "End") {
+                  event.preventDefault();
+                  setDraft({
+                    ...draft,
+                    memoryMb: event.key === "Home" ? range.minMb : range.maxMb,
+                  });
+                } else if (direction) {
+                  event.preventDefault();
+                  chooseMemory(draft.memoryMb + direction * 64);
+                }
+              }}
+            />
+            {range && (
+              <div className="a-range-ends">
+                <span>{range.minMb} MB</span>
+                <span>{range.maxMb} MB</span>
+              </div>
+            )}
+            <p className="a-help" id="memory-help">
+              {memoryError ||
+                (!memory
+                  ? "กำลังอ่านหน่วยความจำของเครื่อง…"
+                  : "เลือกให้เหมาะกับสเปกเครื่อง และเหลือหน่วยความจำสำหรับโปรแกรมอื่น")}
+            </p>
+          </section>
+          <section className="a-card a-glass-dark" aria-labelledby="set-display">
+            <div className="a-card-head">
+              <h2 id="set-display">
+                <Icon name="a-monitor" />
+                การแสดงผล
+              </h2>
+            </div>
+            <div className="a-row">
+              <label htmlFor="resolution">ขนาดหน้าต่าง</label>
+              <span className="a-select">
+                <select
+                  id="resolution"
+                  className="a-field"
+                  value={resolution}
+                  onChange={(event) => {
+                    const [width, height] = event.target.value.split("x").map(Number);
+                    setDraft({ ...draft, width, height });
+                  }}
+                >
+                  {!presets.includes(resolution) && (
+                    <option value={resolution}>{resolution.replace("x", " × ")}</option>
+                  )}
+                  {presets.map((size) => (
+                    <option key={size} value={size}>
+                      {size.replace("x", " × ")}
+                    </option>
+                  ))}
+                </select>
+                <Icon name="chevron" />
+              </span>
+            </div>
+            <span className="a-divider" aria-hidden="true" />
+            <label className="a-switch-row">
+              <span>เต็มหน้าจอ</span>
+              <input
+                className="a-switch"
+                type="checkbox"
+                checked={draft.fullscreen}
+                onChange={(event) =>
+                  setDraft({ ...draft, fullscreen: event.target.checked })
+                }
+              />
+            </label>
+          </section>
         </div>
-      </section>
-      <section className="setting-section">
-        <h3 className="section-title">ประสิทธิภาพเกม</h3>
-        <label className="field-label" htmlFor="memory">
-          หน่วยความจำ (RAM)<output htmlFor="memory">{draft.memoryMb} MB</output>
-        </label>
-        <input
-          id="memory"
-          className="memory-slider"
-          type="range"
-          min={range?.minMb ?? 0}
-          max={range?.maxMb ?? 0}
-          step={nativeStep}
-          disabled={!range}
-          value={draft.memoryMb}
-          style={
-            {
-              "--memory-fill": range
-                ? `${((draft.memoryMb - range.minMb) / Math.max(1, range.maxMb - range.minMb)) * 100}%`
-                : "0%",
-            } as CSSProperties
-          }
-          aria-valuetext={`${draft.memoryMb} MB`}
-          aria-describedby="memory-help"
-          onChange={(event) => chooseMemory(Number(event.target.value))}
-          onKeyDown={(event) => {
-            if (!range) return;
-            const direction =
-              event.key === "ArrowRight" || event.key === "ArrowUp"
-                ? 1
-                : event.key === "ArrowLeft" || event.key === "ArrowDown"
-                  ? -1
-                  : 0;
-            if (event.key === "Home" || event.key === "End") {
-              event.preventDefault();
-              setDraft({
-                ...draft,
-                memoryMb: event.key === "Home" ? range.minMb : range.maxMb,
-              });
-            } else if (direction) {
-              event.preventDefault();
-              chooseMemory(draft.memoryMb + direction * 64);
-            }
-          }}
-        />
-        {range && (
-          <div className="range-ends">
-            <span>{range.minMb} MB</span>
-            <span>{range.maxMb} MB</span>
-          </div>
-        )}
-        <p className="field-help" id="memory-help">
-          {memoryError ||
-            (!memory
-              ? "กำลังอ่านหน่วยความจำของเครื่อง…"
-              : "เลือกให้เหมาะกับสเปกเครื่อง และเหลือหน่วยความจำสำหรับโปรแกรมอื่น")}
-        </p>
-      </section>
-      <section className="setting-section">
-        <h3 className="section-title">การแสดงผล</h3>
-        <label className="field-label" htmlFor="resolution">
-          ขนาดหน้าต่าง
-        </label>
-        <select
-          id="resolution"
-          className="select-field"
-          value={resolution}
-          onChange={(event) => {
-            const [width, height] = event.target.value.split("x").map(Number);
-            setDraft({ ...draft, width, height });
-          }}
-        >
-          {!presets.includes(resolution) && (
-            <option value={resolution}>{resolution.replace("x", " × ")}</option>
-          )}
-          {presets.map((size) => (
-            <option key={size} value={size}>
-              {size.replace("x", " × ")}
-            </option>
-          ))}
-        </select>
-        <label className="switch-row">
-          เต็มหน้าจอ
-          <input
-            type="checkbox"
-            checked={draft.fullscreen}
-            onChange={(event) =>
-              setDraft({ ...draft, fullscreen: event.target.checked })
-            }
-          />
-        </label>
-      </section>
-      <section className="setting-section">
-        <h3 className="section-title">หน้าตา Launcher</h3>
-        <div className="theme-description">
-          <span className="theme-preview" />
-          <span>ดำ–ขาว</span>
+        <div className="a-settings-col">
+          <section className="a-card a-glass-dark" aria-labelledby="set-look">
+            <div className="a-card-head">
+              <h2 id="set-look">
+                <Icon name="a-sparkle" />
+                หน้าตา Launcher
+              </h2>
+            </div>
+            <div className="a-theme">
+              <span className="a-theme-dot" aria-hidden="true" />
+              <span>ดำ–ขาว</span>
+            </div>
+            <span className="a-divider" aria-hidden="true" />
+            <label className="a-switch-row">
+              <span>ดาวเคลื่อนไหว</span>
+              <input
+                className="a-switch"
+                type="checkbox"
+                checked={draft.starMotion}
+                onChange={(event) =>
+                  setDraft({ ...draft, starMotion: event.target.checked })
+                }
+              />
+            </label>
+          </section>
+          <LogReportSection api={api} projectId={projectId} />
         </div>
-        <label className="switch-row">
-          ดาวเคลื่อนไหว
-          <input
-            type="checkbox"
-            checked={draft.starMotion}
-            onChange={(event) =>
-              setDraft({ ...draft, starMotion: event.target.checked })
-            }
-          />
-        </label>
-      </section>
-      <button
-        className="panel-button"
-        disabled={saving || !draft.appDirectory || !memory}
-        onClick={() => void save()}
-      >
-        <Icon name="check" />
-        {saving ? "กำลังบันทึก…" : "บันทึกการตั้งค่า"}
-      </button>
-      {notice && (
-        <p className="field-help feedback-motion" role="status">
-          {notice}
-        </p>
-      )}
-      <LogReportSection api={api} projectId={projectId} />
+      </div>
     </>
   );
 }

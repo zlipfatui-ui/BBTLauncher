@@ -1,8 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import type { ProjectScreenshotEntry } from "../shared/types";
 import type { LauncherApi } from "./launcherApi";
-import { Icon } from "./Visuals";
-import { Overlay } from "./motion";
+import { Icon, PageHead } from "./Visuals";
 import { operationError } from "./operation-error";
 
 const emptyEntries: ProjectScreenshotEntry[] = [];
@@ -134,7 +140,6 @@ function ScreenshotViewer({
   projectId,
   path,
   open,
-  onClose,
   library,
 }: ScreenshotGalleryProps) {
   const [selected, setSelected] = useState<string | null>(null),
@@ -182,6 +187,12 @@ function ScreenshotViewer({
     };
   }, [api, open, projectId, path, entry?.relativePath, entry?.modifiedAt, readRevision]);
   useEffect(()=>{if(!previousImage)return;const timer=setTimeout(()=>setPreviousImage(""),300);return()=>clearTimeout(timer);},[previousImage,image]);
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    strip.current
+      ?.querySelector<HTMLElement>('[aria-pressed="true"]')
+      ?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: "smooth" });
+  }, [entry?.relativePath]);
   const previous = () => {
     if (index > 0) setSelected(entries[index - 1].relativePath);
   };
@@ -225,109 +236,104 @@ function ScreenshotViewer({
     setReadRevision((value) => value + 1);
   }
   return (
-    <Overlay
-      open={open}
-      title="รูปที่ถ่ายไว้"
-      subtitle={`SAINAM / ${entries.length} รูป`}
-      onClose={onClose}
-      className="gallery-panel"
-    >
-      <div className="screenshot-stage">
+    <>
+      <PageHead eyebrow={`${projectId.toUpperCase()} / ${entries.length} รูป`} title="รูปที่ถ่ายไว้">
         <button
-          className="screenshot-arrow previous"
-          aria-label="รูปก่อนหน้า"
-          disabled={index <= 0}
-          onClick={previous}
-        >
-          <Icon name="chevron" />
-        </button>
-        <div className="screenshot-image-stage">
-          {previousImage && <img src={previousImage} alt="" aria-hidden="true" draggable={false} />}
-          {image && <img className="screenshot-current" key={image} src={image} alt={entry?.name} draggable={false} />}
-          <div className="screenshot-empty" role="status">
-            {loading
-              ? "กำลังเปิดรูป…"
-              : error ||
-                library.error ||
-                (!entry
-                  ? library.loading
-                    ? "กำลังอ่านรูป…"
-                    : "ยังไม่มีรูปที่ถ่ายไว้ · กด F2 ใน Minecraft เพื่อถ่ายรูป"
-                  : "")}
-          </div>
-        </div>
-        <button
-          className="screenshot-arrow"
-          aria-label="รูปถัดไป"
-          disabled={index < 0 || index >= entries.length - 1}
-          onClick={next}
-        >
-          <Icon name="chevron" />
-        </button>
-      </div>
-      <div className="screenshot-file-bar">
-        <div className="screenshot-file-info">
-          <strong>{entry?.name ?? "รูปจากโลกสายน้ำ"}</strong>
-          <span>
-            {entry &&
-              `${new Date(entry.modifiedAt).toLocaleString("th-TH")} · ${(entry.size / 1024 / 1024).toFixed(2)} MB`}
-          </span>
-        </div>
-        <div className="screenshot-file-actions">
-          <button
-            className="screenshot-action"
-            disabled={!entry || loading}
-            onClick={() => void action("openFile")}
-          >
-            เปิดไฟล์รูป
-            <Icon name="external" />
-          </button>
-          <button
-            className="screenshot-action primary"
-            disabled={!entry}
-            onClick={() => void action("revealFile")}
-          >
-            <Icon name="folder" />
-            แสดงในโฟลเดอร์
-          </button>
-        </div>
-      </div>
-      <div className="screenshot-filmstrip" aria-label="เลือกรูปที่ต้องการดู">
-        {open &&
-          entries.map((item) => (
-            <button
-              className="screenshot-thumb"
-              key={`${path}:${item.relativePath}`}
-              aria-label={item.name}
-              aria-pressed={item === entry}
-              onClick={() => setSelected(item.relativePath)}
-            >
-              <ScreenshotThumbnail
-                api={api}
-                projectId={projectId}
-                entry={item}
-              />
-            </button>
-          ))}
-      </div>
-      <footer className="screenshot-viewer-footer">
-        <p>ภาพที่ถ่ายไว้ใน Minecraft · {projectId.toUpperCase()}</p>
-        <button
-          className="screenshot-action"
+          className="a-glass a-btn a-icon-btn"
+          aria-label="เปิดโฟลเดอร์ screenshots"
+          title="เปิดโฟลเดอร์ screenshots"
           onClick={() => void action("openFolder")}
         >
-          <Icon name="folder" />
-          เปิดโฟลเดอร์ screenshots
+          <Icon name="a-folder" />
         </button>
-      </footer>
-      {(error || library.error) && (
-        <button
-          className="screenshot-action gallery-retry"
-          onClick={() => void retry()}
-        >
-          อ่านโฟลเดอร์อีกครั้ง
-        </button>
-      )}
-    </Overlay>
+      </PageHead>
+      <div className="a-gallery">
+        <figure className="a-shot a-rise" style={{ "--i": 1 } as CSSProperties}>
+          <div className="a-shot-stage">
+            {previousImage && <img src={previousImage} alt="" aria-hidden="true" draggable={false} />}
+            {image && (
+              <img className="a-shot-current" key={image} src={image} alt={entry?.name} draggable={false} />
+            )}
+            <div className="a-shot-empty" role="status">
+              {loading
+                ? "กำลังเปิดรูป…"
+                : error ||
+                  library.error ||
+                  (!entry
+                    ? library.loading
+                      ? "กำลังอ่านรูป…"
+                      : "ยังไม่มีรูปที่ถ่ายไว้ · กด F2 ใน Minecraft เพื่อถ่ายรูป"
+                    : "")}
+            </div>
+          </div>
+          <button
+            className="a-shot-arrow is-prev a-glass a-btn"
+            aria-label="รูปก่อนหน้า"
+            disabled={index <= 0}
+            onClick={previous}
+          >
+            <Icon name="chevron" />
+          </button>
+          <button
+            className="a-shot-arrow is-next a-glass a-btn"
+            aria-label="รูปถัดไป"
+            disabled={index < 0 || index >= entries.length - 1}
+            onClick={next}
+          >
+            <Icon name="chevron" />
+          </button>
+          {entry && (
+            <figcaption className="a-shot-caption a-glass-dark">
+              <strong title={entry.name}>{entry.name}</strong>
+              <span>
+                {index + 1} / {entries.length}
+              </span>
+            </figcaption>
+          )}
+          <div className="a-shot-actions">
+            {(error || library.error) && (
+              <button className="a-glass a-btn a-small" onClick={() => void retry()}>
+                อ่านโฟลเดอร์อีกครั้ง
+              </button>
+            )}
+            <button
+              className="a-glass a-btn a-icon-btn"
+              aria-label="เปิดไฟล์รูป"
+              title="เปิดไฟล์รูป"
+              disabled={!entry || loading}
+              onClick={() => void action("openFile")}
+            >
+              <Icon name="external" />
+            </button>
+            <button
+              className="a-glass a-btn a-icon-btn"
+              aria-label="แสดงในโฟลเดอร์"
+              title="แสดงในโฟลเดอร์"
+              disabled={!entry}
+              onClick={() => void action("revealFile")}
+            >
+              <Icon name="a-folder" />
+            </button>
+          </div>
+        </figure>
+        <div className="a-shot-strip a-rise" style={{ "--i": 2 } as CSSProperties}>
+          <div className="a-thumbs" ref={strip} role="group" aria-label="เลือกรูปที่ต้องการดู">
+            {open &&
+              entries.map((item) => (
+                <button
+                  className="a-thumb"
+                  key={`${path}:${item.relativePath}`}
+                  aria-label={item.name}
+                  aria-pressed={item === entry}
+                  onClick={() => setSelected(item.relativePath)}
+                >
+                  <ScreenshotThumbnail api={api} projectId={projectId} entry={item} />
+                </button>
+              ))}
+          </div>
+          <p className="a-hint">กด F2 ใน Minecraft เพื่อถ่ายรูป</p>
+        </div>
+      </div>
+    </>
   );
 }
