@@ -9,10 +9,9 @@ const repository = '/repos/zlipfatui-ui/BBTLauncher';
 export function releaseNotes(version) {
   return `BeforeBedtime Launcher ${version}
 
-- Lighter on the CPU: fewer stars, no per-star glow filters, the sky stops drawing behind the world artwork, and no live blur over moving stars on the start and login screens.
-- Your Minecraft skin shows in the left rail and account panel as a rounded square.
-- The season label sits above the world title and the "tonight, which world?" heading is gone.
-- Theme-matched scrollbars and better padding on the star toggle.`;
+- New BeforeBedtime logo on the start and login screens; stars drift down from the top and the background glow is gone.
+- Opening the launcher no longer re-reads every game file: verified files are remembered, so the check takes a moment instead of seconds.
+- Faster installs and updates: game files download six at a time through a new native module that uses about half the memory and CPU.`;
 }
 
 export async function publishRelease({ version, commit, assets, token, fetchImpl = fetch, log = console.log }) {
