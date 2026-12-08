@@ -9,9 +9,9 @@ const repository = '/repos/zlipfatui-ui/BBTLauncher';
 export function releaseNotes(version) {
   return `BeforeBedtime Launcher ${version}
 
-- New look on every page: full-screen world art, a floating glass menu on the left and a glass launch panel in the bottom-right corner.
-- Worlds, world info, mods, screenshots, shop, settings and account open as pages inside the launcher with smooth fades. Press Esc to go back home.
-- Light on the CPU: only cheap animations run, the twinkling stars pause when they cannot be seen, and the falling-star sky is off on the main screen.`;
+- Make your own instances: pick any Minecraft version from 1.17, then Forge, NeoForge or Fabric and the loader version you want.
+- Add mods from Modrinth inside the launcher, and remove a mod or a whole instance whenever you like.
+- When a world closes, keep it as your own instance, saves included, and play on.`;
 }
 
 export async function publishRelease({ version, commit, assets, token, fetchImpl = fetch, log = console.log }) {
