@@ -9,9 +9,9 @@ const repository = '/repos/zlipfatui-ui/BBTLauncher';
 export function releaseNotes(version) {
   return `BeforeBedtime Launcher ${version}
 
-- Make your own instances: pick any Minecraft version from 1.17, then Forge, NeoForge or Fabric and the loader version you want.
-- Add mods from Modrinth inside the launcher, and remove a mod or a whole instance whenever you like.
-- When a world closes, keep it as your own instance, saves included, and play on.`;
+- Browse mods, resource packs and shaders by category, and move through the results page by page.
+- Switching between mods, resource packs and shaders is instant and always shows the right results.
+- Give an instance its own background picture when you make it. It fills the home screen and its card, and you can change or remove it on the world info page.`;
 }
 
 export async function publishRelease({ version, commit, assets, token, fetchImpl = fetch, log = console.log }) {
