@@ -23,7 +23,7 @@ import {
   type LauncherSettings,
   type SafeMinecraftProfile
 } from '../shared/types.js';
-import { createInstance, keepClosedProject, listInstances, readInstance, removeGameTarget, writeProjectSnapshots } from './services/instances.js';
+import { createInstance, keepClosedProject, listInstances, readInstance, readInstanceBackground, removeGameTarget, setInstanceBackground, writeProjectSnapshots } from './services/instances.js';
 import { createLoaderVersionService } from './services/loader-versions.js';
 import { installFromModrinth, searchModrinth } from './services/modrinth.js';
 import { loaderNames } from './services/launcher.js';
@@ -519,6 +519,7 @@ function registerIpc() {
     for (const instance of instances) instanceSummaries.set(instance.id, instance);
   }
 
+  const decodeImage = (bytes: Buffer) => nativeImage.createFromBuffer(bytes);
   ipcMain.handle('instances:list', async () => {
     const result = await listInstances(await currentRuntimeRoot(), cachedManifest);
     instanceSummaries.clear();
@@ -530,11 +531,18 @@ function registerIpc() {
 
   runtimeHandle('instances:create', async (_event, input: unknown) => {
     const valid = await loaderVersionService.validate(input);
-    const instance = await createInstance(await currentRuntimeRoot(), valid);
+    const bytes = (input as { background?: unknown }).background;
+    const instance = await createInstance(await currentRuntimeRoot(), valid, new Date(), bytes === undefined ? undefined : { bytes, decode: decodeImage });
     rememberInstances([instance]);
     return instance;
   });
 
+  runtimeHandle('instances:setBackground', async (_event, id: unknown, bytes: unknown) => {
+    const instance = await setInstanceBackground(await currentRuntimeRoot(), String(id), bytes, decodeImage);
+    rememberInstances([instance]);
+    return instance;
+  });
+  ipcMain.handle('instances:background', async (_event, id: unknown) => readInstanceBackground(await currentRuntimeRoot(), String(id)));
   runtimeHandle('instances:remove', async (_event, id: string) => {
     assertProjectGameStopped(id);
     await removeGameTarget(await currentRuntimeRoot(), id, cachedManifest, (path) => shell.trashItem(path));
@@ -548,13 +556,14 @@ function registerIpc() {
     return instance;
   });
 
-  ipcMain.handle('modrinth:search', async (_event, instanceId: string, kind, query: unknown, offset: unknown) =>
+  ipcMain.handle('modrinth:search', async (_event, instanceId: string, kind, query: unknown, offset: unknown, category: unknown) =>
     searchModrinth({
       rootDir: await currentRuntimeRoot(),
       instanceId,
       kind,
       query: typeof query === 'string' ? query : '',
       offset: Number(offset),
+      category: typeof category === 'string' ? category : undefined,
       userAgent
     }));
 

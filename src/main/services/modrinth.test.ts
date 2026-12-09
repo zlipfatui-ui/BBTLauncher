@@ -82,6 +82,17 @@ describe('Modrinth search url', () => {
     expect(url.searchParams.get('offset')).toBe('40');
   });
 
+  it('modrinthSearchUrl adds the category facet and refuses categories outside the kind', () => {
+    const url = new URL(modrinthSearchUrl({ kind: 'mods', query: '', offset: 20880, loader: 'fabric', minecraftVersion: '1.21.1', category: 'optimization' }));
+    expect(JSON.parse(url.searchParams.get('facets')!)).toEqual([['project_type:mod'], ['categories:fabric'], ['versions:1.21.1'], ['categories:optimization']]);
+    expect(url.searchParams.get('offset')).toBe('20880');
+    const base = { query: '', offset: 0, loader: 'fabric' as const, minecraftVersion: '1.21.1' };
+    expect(() => modrinthSearchUrl({ ...base, kind: 'mods', category: 'magic"]' })).toThrow();
+    // A mod category is not a shader category.
+    expect(() => modrinthSearchUrl({ ...base, kind: 'shaderpacks', category: 'optimization' })).toThrow();
+    expect(JSON.parse(new URL(modrinthSearchUrl({ ...base, kind: 'shaderpacks', category: 'fantasy' })).searchParams.get('facets')!)).toContainEqual(['categories:fantasy']);
+  });
+
   it('accepts only 8-character Modrinth ids', () => {
     expect(isModrinthId('AANobbMI')).toBe(true);
     for (const bad of ['sodium', 'AANobbMI/..', 'AANobbM!', 7]) expect(isModrinthId(bad)).toBe(false);

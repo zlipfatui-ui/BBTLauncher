@@ -74,12 +74,14 @@ contextBridge.exposeInMainWorld('bbtLauncher', {
     list: () => ipcRenderer.invoke('instances:list'),
     create: (input: CreateInstanceInput) => ipcRenderer.invoke('instances:create', input),
     remove: (id: string) => ipcRenderer.invoke('instances:remove', id),
+    background: (id: string) => ipcRenderer.invoke('instances:background', id),
+    setBackground: (id: string, bytes: Uint8Array | null) => ipcRenderer.invoke('instances:setBackground', id, bytes),
     keep: (projectId: string) => ipcRenderer.invoke('instances:keep', projectId),
     versions: (loader: InstanceLoader) => ipcRenderer.invoke('instances:versions', loader)
   },
   modrinth: {
-    search: (instanceId: string, kind: ProjectContentKind, query: string, offset: number) =>
-      ipcRenderer.invoke('modrinth:search', instanceId, kind, query, offset),
+    search: (instanceId: string, kind: ProjectContentKind, query: string, offset: number, category?: string) =>
+      ipcRenderer.invoke('modrinth:search', instanceId, kind, query, offset, category),
     install: (instanceId: string, kind: ProjectContentKind, projectId: string) =>
       ipcRenderer.invoke('modrinth:install', instanceId, kind, projectId)
   },

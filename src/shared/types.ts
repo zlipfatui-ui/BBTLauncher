@@ -35,6 +35,8 @@ export interface InstanceSummary {
   createdAt: string;
   /** Set when the player kept a closed dashboard project. */
   origin?: { projectId: string; title: string; artwork?: LauncherProject['artwork'] };
+  /** When the player's own background picture was last set; absent without one. */
+  background?: string;
 }
 
 /** A dashboard project the owner closed or removed that the player still has on disk. */
@@ -55,6 +57,8 @@ export interface CreateInstanceInput {
   loader: InstanceLoader;
   minecraftVersion: string;
   loaderVersion: string;
+  /** An optional background picture; main re-encodes it to JPEG. */
+  background?: Uint8Array;
 }
 
 export interface LoaderVersionList {
@@ -86,6 +90,16 @@ export interface ModrinthInstallResult {
 export type ProjectVisibility = 'public' | 'locked';
 
 export type ProjectContentKind = 'mods' | 'resourcepacks' | 'shaderpacks';
+
+/** Modrinth's own "categories" tags per kind (GET /v2/tag/category), most useful first. */
+export const modrinthCategories: Record<ProjectContentKind, readonly string[]> = {
+  mods: ['optimization', 'utility', 'library', 'adventure', 'technology', 'magic', 'decoration', 'worldgen', 'mobs', 'storage', 'equipment', 'food', 'game-mechanics', 'transportation', 'management', 'economy', 'social', 'minigame', 'cursed'],
+  resourcepacks: ['vanilla-like', 'realistic', 'simplistic', 'themed', 'tweaks', 'utility', 'decoration', 'combat', 'modded', 'cursed'],
+  shaderpacks: ['vanilla-like', 'semi-realistic', 'realistic', 'fantasy', 'cartoon', 'cursed']
+};
+
+/** Modrinth results per page: main's search limit and the renderer's pager. */
+export const modrinthPageSize = 20;
 export type ProjectContentSource = 'user' | 'managed';
 export type ContentDrawerLayout = 'expanded' | 'overlay';
 

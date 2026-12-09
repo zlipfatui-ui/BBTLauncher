@@ -75,11 +75,15 @@ export interface LauncherApi {
     list(): Promise<InstanceListResult>;
     create(input: CreateInstanceInput): Promise<InstanceSummary>;
     remove(id: string): Promise<void>;
+    /** A data URL, or '' without a picture. */
+    background(id: string): Promise<string>;
+    /** `null` removes the picture. */
+    setBackground(id: string, bytes: Uint8Array | null): Promise<InstanceSummary>;
     keep(projectId: string): Promise<InstanceSummary>;
     versions(loader: InstanceLoader): Promise<LoaderVersionList>;
   };
   modrinth: {
-    search(instanceId: string, kind: ProjectContentKind, query: string, offset: number): Promise<ModrinthSearchResult>;
+    search(instanceId: string, kind: ProjectContentKind, query: string, offset: number, category?: string): Promise<ModrinthSearchResult>;
     install(instanceId: string, kind: ProjectContentKind, projectId: string): Promise<ModrinthInstallResult>;
   };
   logs: {
@@ -168,6 +172,15 @@ export function devScenario(): string {
 }
 
 /** Browser preview only: instances, their content and Modrinth installs live in memory. */
+// The preview keeps pictures as blob URLs; the desktop app keeps background.jpg in the instance folder.
+const previewBackgrounds = new Map<string, string>();
+function previewPicture(id: string, bytes: Uint8Array | null | undefined): void {
+  const old = previewBackgrounds.get(id);
+  if (old) URL.revokeObjectURL(old);
+  if (bytes) previewBackgrounds.set(id, URL.createObjectURL(new Blob([bytes.slice()], { type: 'image/jpeg' })));
+  else previewBackgrounds.delete(id);
+}
+
 const preview: InstanceListResult = import.meta.env.DEV && devScenario() !== 'empty'
   ? {
       instances: [
@@ -337,8 +350,23 @@ export const fallbackApi: LauncherApi = {
         minecraft: { version: input.minecraftVersion, loader: input.loader, loaderVersion: input.loaderVersion },
         createdAt: new Date().toISOString()
       };
+      if (input.background) {
+        previewPicture(instance.id, input.background);
+        instance.background = instance.createdAt;
+      }
       preview.instances.unshift(instance);
       return instance;
+    },
+    async background(id) {
+      return previewBackgrounds.get(id) ?? '';
+    },
+    async setBackground(id, bytes) {
+      const instance = preview.instances.find((item) => item.id === id);
+      if (!instance) throw new Error('ไม่พบ Instance นี้');
+      previewPicture(id, bytes);
+      if (bytes) instance.background = new Date().toISOString();
+      else delete instance.background;
+      return { ...instance };
     },
     async remove(id) {
       preview.instances = preview.instances.filter((item) => item.id !== id);
@@ -365,13 +393,14 @@ export const fallbackApi: LauncherApi = {
   },
   modrinth: {
     // The preview asks Modrinth directly; the desktop app does it from the main process.
-    async search(instanceId, kind, query, offset) {
+    async search(instanceId, kind, query, offset, category) {
       const instance = preview.instances.find((item) => item.id === instanceId);
       if (!instance) throw new Error('ไม่พบ Instance นี้');
       const { loader, version } = instance.minecraft;
       const facets = kind === 'mods'
         ? [['project_type:mod'], [`categories:${loader}`], [`versions:${version}`]]
         : kind === 'resourcepacks' ? [['project_type:resourcepack'], [`versions:${version}`]] : [['project_type:shader'], ['categories:iris']];
+      if (category) facets.push([`categories:${category}`]);
       const params = new URLSearchParams({ query, facets: JSON.stringify(facets), limit: '20', offset: String(offset), index: 'relevance' });
       const response = await fetch(`https://api.modrinth.com/v2/search?${params}`);
       if (!response.ok) throw new Error(`Modrinth ตอบกลับผิดพลาด (${response.status})`);

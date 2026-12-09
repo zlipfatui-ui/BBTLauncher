@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +12,9 @@ import {
   listInstances,
   newInstanceId,
   readInstance,
+  readInstanceBackground,
   removeGameTarget,
+  setInstanceBackground,
   validateInstanceName,
   writeInstance,
   writeProjectSnapshots
@@ -59,6 +61,43 @@ describe('instance ids and folders', () => {
     expect(gameFolderFor(root, 'sainam')).toBe(join(root, 'projects', 'sainam'));
     expect(() => gameFolderFor(root, '../x')).toThrow();
     expect(() => gameFolderFor(root, 'i_k3v9q2m7xa\\..')).toThrow();
+  });
+});
+
+describe('instance background', () => {
+  let dir: string;
+  beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'bbt-background-')); });
+  afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
+
+  const input = { name: 'ภาพ', loader: 'fabric' as const, minecraftVersion: '1.21.1', loaderVersion: '0.16.9' };
+  // Stands in for nativeImage: bytes that start like a JPEG decode, and re-encode to a fixed JPEG.
+  const decode = (bytes: Buffer) => ({ isEmpty: () => bytes[0] !== 0xff || bytes[1] !== 0xd8, toJPEG: () => Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
+  const jpeg = new Uint8Array([0xff, 0xd8, 1, 2, 3]);
+
+  it('createInstance stores the background and the list carries its stamp', async () => {
+    const created = await createInstance(dir, input, new Date('2026-12-09T01:00:00.000Z'), { bytes: jpeg, decode });
+    expect(created.background).toBe('2026-12-09T01:00:00.000Z');
+    expect([...(await readFile(join(dir, 'instances', created.id, 'background.jpg')))]).toEqual([0xff, 0xd8, 0xff, 0xd9]);
+    expect((await listInstances(dir, null)).instances[0].background).toBe('2026-12-09T01:00:00.000Z');
+    expect(await readInstanceBackground(dir, created.id)).toBe('data:image/jpeg;base64,/9j/2Q==');
+  });
+
+  it('createInstance with bytes that are not an image creates nothing', async () => {
+    await expect(createInstance(dir, input, new Date(), { bytes: new Uint8Array([1, 2, 3]), decode })).rejects.toThrow('ไฟล์นี้ไม่ใช่รูปภาพ');
+    await expect(createInstance(dir, input, new Date(), { bytes: 'not bytes', decode })).rejects.toThrow();
+    expect(existsSync(join(dir, 'instances')) ? await readdir(join(dir, 'instances')) : []).toEqual([]);
+  });
+
+  it('setInstanceBackground replaces or removes the picture and refuses oversized or broken bytes', async () => {
+    const created = await createInstance(dir, input);
+    expect((await setInstanceBackground(dir, created.id, jpeg, decode, new Date('2026-12-09T02:00:00.000Z'))).background).toBe('2026-12-09T02:00:00.000Z');
+    await expect(setInstanceBackground(dir, created.id, new Uint8Array(4 * 1024 * 1024 + 1).fill(0xff), decode)).rejects.toThrow('ใหญ่เกินไป');
+    await expect(setInstanceBackground(dir, created.id, new Uint8Array([9]), decode)).rejects.toThrow('ไม่ใช่รูปภาพ');
+    expect((await readInstance(dir, created.id)).background).toBe('2026-12-09T02:00:00.000Z');
+    const removed = await setInstanceBackground(dir, created.id, null, decode);
+    expect(removed.background).toBeUndefined();
+    expect(existsSync(join(dir, 'instances', created.id, 'background.jpg'))).toBe(false);
+    expect(await readInstanceBackground(dir, created.id)).toBe('');
   });
 });
 

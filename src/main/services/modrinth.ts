@@ -2,19 +2,20 @@ import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, type Dirent } from 'node:fs';
 import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type {
-  InstanceLoader,
-  ModrinthHit,
-  ModrinthInstallResult,
-  ModrinthSearchResult,
-  ProjectContentKind
+import {
+  modrinthCategories,
+  modrinthPageSize,
+  type InstanceLoader,
+  type ModrinthHit,
+  type ModrinthInstallResult,
+  type ModrinthSearchResult,
+  type ProjectContentKind
 } from '../../shared/types.js';
 import { gameFolderFor, readInstance, writeInstance } from './instances.js';
 import { assertInsideDirectory } from './path-safety.js';
 
 const apiBase = 'https://api.modrinth.com/v2';
 const downloadOrigin = 'https://cdn.modrinth.com';
-const pageSize = 20;
 const maxQueryLength = 100;
 const maxFilesPerInstall = 30;
 const extensions: Record<ProjectContentKind, string> = { mods: '.jar', resourcepacks: '.zip', shaderpacks: '.zip' };
@@ -57,6 +58,7 @@ export function modrinthSearchUrl(input: {
   offset: number;
   loader: InstanceLoader;
   minecraftVersion: string;
+  category?: string;
 }): string {
   assertKind(input.kind);
   const facets = input.kind === 'mods'
@@ -64,10 +66,15 @@ export function modrinthSearchUrl(input: {
     : input.kind === 'resourcepacks'
       ? [['project_type:resourcepack'], [`versions:${input.minecraftVersion}`]]
       : [['project_type:shader'], ['categories:iris']];
+  if (input.category) {
+    // Facets are a query language: only the kind's own tags may reach them.
+    if (!modrinthCategories[input.kind].includes(input.category)) throw new Error(`Unsupported category: ${String(input.category)}`);
+    facets.push([`categories:${input.category}`]);
+  }
   const url = new URL(`${apiBase}/search`);
   url.searchParams.set('query', [...String(input.query ?? '').trim()].slice(0, maxQueryLength).join(''));
   url.searchParams.set('facets', JSON.stringify(facets));
-  url.searchParams.set('limit', String(pageSize));
+  url.searchParams.set('limit', String(modrinthPageSize));
   url.searchParams.set('offset', String(Number.isSafeInteger(input.offset) && input.offset > 0 ? input.offset : 0));
   url.searchParams.set('index', 'relevance');
   return url.toString();
@@ -124,6 +131,7 @@ export async function searchModrinth(options: {
   kind: ProjectContentKind;
   query: string;
   offset: number;
+  category?: string;
   fetchImpl?: typeof fetch;
   userAgent: string;
 }): Promise<ModrinthSearchResult> {

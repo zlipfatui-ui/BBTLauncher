@@ -26,6 +26,7 @@ import { ScreenshotGallery, useScreenshots } from "./ScreenshotGallery";
 import { useProject } from "./useProject";
 import { operationError } from "./operation-error";
 import {
+  BackgroundRow,
   ConfirmDialog,
   CreateInstanceDialog,
   InstanceCard,
@@ -33,6 +34,7 @@ import {
   SkyArt,
   instanceProject,
   loaderLabel,
+  useInstanceBackgrounds,
 } from "./Instances";
 
 type Page =
@@ -130,6 +132,8 @@ export function MainView({
     : (savedProject ?? playable[0] ?? fallbackManifest.projects.find((item) => item.id === "sainam")!);
   // Nothing open on the dashboard and no instance yet: home points to the worlds page instead of a closed project.
   const nothingToPlay = !selectedInstance && playable.length === 0;
+  const backgrounds = useInstanceBackgrounds(api, instances);
+  const instanceArt = selectedInstance ? backgrounds[selectedInstance.id] : undefined;
   const selectedId = project.id;
   const loaderName = selectedInstance ? loaderLabel[selectedInstance.minecraft.loader] : "Forge";
   const isSainam = project.id === "sainam";
@@ -415,6 +419,7 @@ export function MainView({
                   key={item.id}
                   name={item.name}
                   minecraft={item.minecraft}
+                  art={backgrounds[item.id]}
                   index={i + 4}
                   selected={item.id === project.id}
                   disabled={busy}
@@ -498,6 +503,19 @@ export function MainView({
                   <dd>{value}</dd>
                 </div>
               ))}
+              {selectedInstance && (
+                <BackgroundRow
+                  api={api}
+                  instance={selectedInstance}
+                  onSaved={(next) =>
+                    setInstanceList((current) => ({
+                      ...current,
+                      instances: current.instances.map((item) => (item.id === next.id ? next : item)),
+                    }))
+                  }
+                  onError={setNotice}
+                />
+              )}
             </dl>
             <span className="a-flex" />
             <Socials api={api} className="a-socials" />
@@ -625,10 +643,10 @@ export function MainView({
   return (
     <div className="a-view" data-page={page}>
       <div className="a-bg" aria-hidden="true">
-        {selectedInstance ? (
+        {selectedInstance && !instanceArt ? (
           <SkyArt className="a-art" />
         ) : (
-          <img className="a-art" src={art} alt="" draggable={false} />
+          <img className="a-art" src={instanceArt ?? art} alt="" draggable={false} />
         )}
         <div className="a-veil" />
         <div className="a-stars a-stars-home" />
@@ -640,7 +658,7 @@ export function MainView({
           ))}
         </div>
         <div className="a-page-bg">
-          {!selectedInstance && <img className="a-art-blur" src={art} alt="" draggable={false} />}
+          {(!selectedInstance || instanceArt) && <img className="a-art-blur" src={instanceArt ?? art} alt="" draggable={false} />}
           <div className="a-veil-page" />
           <div className="a-stars a-stars-page" />
         </div>

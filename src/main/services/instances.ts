@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   isInstanceId,
   isProjectId,
@@ -22,6 +22,11 @@ const loaders: readonly InstanceLoader[] = ['forge', 'neoforge', 'fabric'];
 export const MINECRAFT_VERSION_PATTERN = /^\d{1,2}\.\d{1,2}(\.\d{1,2})?$/;
 export const LOADER_VERSION_PATTERN = /^\d{1,4}(\.\d{1,4}){2,3}$/;
 const maxNameLength = 40;
+const maxBackgroundBytes = 4 * 1024 * 1024;
+const backgroundFile = 'background.jpg';
+
+/** nativeImage.createFromBuffer in the app; a stand-in in tests. */
+export type ImageDecoder = (bytes: Buffer) => { isEmpty(): boolean; toJPEG(quality: number): Buffer };
 
 export interface InstanceRecord extends InstanceSummary {
   /** Modrinth project id → the file the launcher installed for it. */
@@ -82,6 +87,7 @@ function parseRecord(value: unknown, id: string): InstanceRecord {
     const artwork = parseArtwork(value.origin.artwork);
     record.origin = { projectId: value.origin.projectId, title: value.origin.title, ...(artwork ? { artwork } : {}) };
   }
+  if (typeof value.background === 'string') record.background = value.background;
   if (isRecord(value.modrinth)) {
     for (const [projectId, entry] of Object.entries(value.modrinth)) {
       if (!isRecord(entry) || typeof entry.versionId !== 'string' || typeof entry.path !== 'string') continue;
@@ -123,19 +129,68 @@ export async function writeInstance(rootDir: string, record: InstanceRecord): Pr
   await writeJsonAtomic(instanceFile(rootDir, record.id), record);
 }
 
+function backgroundPath(rootDir: string, id: string): string {
+  return join(dirname(instanceFile(rootDir, id)), backgroundFile);
+}
+
+/** Renderer bytes are untrusted: only a picture that decodes reaches the disk, re-encoded as JPEG. */
+function checkedBackground(bytes: unknown, decode: ImageDecoder): Buffer {
+  if (!(bytes instanceof Uint8Array)) throw new Error('รูปพื้นหลังไม่ถูกต้อง');
+  if (bytes.byteLength > maxBackgroundBytes) throw new Error('รูปพื้นหลังใหญ่เกินไป (สูงสุด 4 MB)');
+  const image = decode(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+  if (image.isEmpty()) throw new Error('ไฟล์นี้ไม่ใช่รูปภาพ');
+  return image.toJPEG(85);
+}
+
 /** The caller checks the versions against the loader lists first. */
-export async function createInstance(rootDir: string, input: CreateInstanceInput, now = new Date()): Promise<InstanceSummary> {
+export async function createInstance(
+  rootDir: string,
+  input: CreateInstanceInput,
+  now = new Date(),
+  background?: { bytes: unknown; decode: ImageDecoder }
+): Promise<InstanceSummary> {
   const minecraft = parseMinecraft({ version: input.minecraftVersion, loader: input.loader, loaderVersion: input.loaderVersion });
   if (!minecraft) throw new Error('Invalid Minecraft or loader version.');
   const record: InstanceRecord = { id: '', name: validateInstanceName(input.name), minecraft, createdAt: now.toISOString(), modrinth: {} };
+  const picture = background ? checkedBackground(background.bytes, background.decode) : null;
   await mkdir(join(rootDir, 'instances'), { recursive: true });
   for (;;) {
     record.id = newInstanceId();
     try { await mkdir(gameFolderFor(rootDir, record.id)); break; }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
   }
+  if (picture) {
+    await writeFile(backgroundPath(rootDir, record.id), picture);
+    record.background = now.toISOString();
+  }
   await writeInstance(rootDir, record);
   return toSummary(record);
+}
+
+/** `null` removes the picture. The stamp changes on every set, so the renderer refetches it. */
+export async function setInstanceBackground(rootDir: string, id: string, bytes: unknown, decode: ImageDecoder, now = new Date()): Promise<InstanceSummary> {
+  const record = await readInstance(rootDir, id);
+  const path = backgroundPath(rootDir, id);
+  if (bytes === null) {
+    await rm(path, { force: true });
+    delete record.background;
+  } else {
+    await writeFile(`${path}.part`, checkedBackground(bytes, decode));
+    await rename(`${path}.part`, path);
+    record.background = now.toISOString();
+  }
+  await writeInstance(rootDir, record);
+  return toSummary(record);
+}
+
+/** A data URL, or '' when the instance has no picture. */
+export async function readInstanceBackground(rootDir: string, id: string): Promise<string> {
+  try {
+    return `data:image/jpeg;base64,${(await readFile(backgroundPath(rootDir, id))).toString('base64')}`;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return '';
+    throw error;
+  }
 }
 
 async function directoryNames(path: string): Promise<string[]> {
